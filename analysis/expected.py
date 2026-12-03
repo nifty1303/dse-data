@@ -95,7 +95,7 @@ PHASE_TEXT = {
 # The 1-month plan is a race: buy today, sell when the day's high reaches the take-profit (a resting
 # sell order) or on the first close at the share's own stop-loss (from its supports and volatility,
 # see features.dynamic_stop), or at the end of the month if neither comes.
-COST = 0.01           # round-trip brokerage and fees
+COST = 0.0            # commission is not counted (results are before brokerage)
 TIER = {"Buy": 2, "Neutral": 1, "Sell": 0}
 # Tag rules: fixed levels, no ranking against other shares (tested on unseen days in analyze.py).
 # lead = chance(take-profit first) - chance(stop first); dev2y = price vs its usual level
@@ -140,7 +140,7 @@ def race(close, days, goal, stop, high=None):
 
 
 def trade_value(pt, ps, goal, stop, flat_avg):
-    """Expected result of the trade after costs: +goal, -stop, or the usual month-end move."""
+    """Expected result of the trade: +goal, -stop, or the usual month-end move."""
     return goal * pt - stop * ps + flat_avg * (1 - pt - ps).clip(lower=0) - COST
 
 

@@ -171,7 +171,7 @@
       h("div", { class: "small" }, o.tag_days >= 60 ? `Tagged ${o.verdict} for 60+ trading days.`
         : `Tagged ${o.verdict} for ${o.tag_days} trading day${o.tag_days === 1 ? "" : "s"} (since ${Charts.fmtDate(o.tag_since)}).`),
       vc ? h("div", { class: "small muted" }, `Track record: on unseen days, shares tagged ${o.verdict} reached their take-profit first ${pct(vc.target)} of the time and hit their stop first ${pct(vc.stop)} ` +
-        `(average trade ${spct(vc.net, 2)} after costs).`) : null,
+        `(average trade ${spct(vc.net, 2)}).`) : null,
       o.why.length ? [h("h4", null, "What supports it"), h("ul", { class: "why" }, o.why.map(x => h("li", null, x)))] : null,
       o.caution.length ? [h("h4", null, "What argues against"), h("ul", { class: "caution" }, o.caution.map(x => h("li", null, x)))] : null);
   }
@@ -477,10 +477,10 @@
     const vsIdx = s.top20_total - s.market_total, vsAll = s.top20_total - s.all_total;
     const out = h("div", null,
       h("h1", null, "Track record"),
-      h("p", { class: "sub" }, `Every month the Top 20 is bought in equal amounts and each share is sold at its own take-profit (+5% or more) or its own stop-loss (whichever comes first: the day's high reaching the take-profit, or a close at the stop) or after 20 trading days, paying 0.5% brokerage each way on the part of the list that changes. All shares and the Sell list are traded the same way. ` +
+      h("p", { class: "sub" }, `Every month the Top 20 is bought in equal amounts and each share is sold at its own take-profit (+5% or more) or its own stop-loss (whichever comes first: the day's high reaching the take-profit, or a close at the stop) or after 20 trading days. Commission is not counted. All shares and the Sell list are traded the same way. ` +
         `The model is retrained monthly on data available at the time, so these ${s.periods} periods (${Charts.fmtDate(s.start)} – ${Charts.fmtDate(s.end)}) are results it never saw while learning.`),
       h("div", { class: "grid tiles" },
-        tile("Top 20 portfolio", spct(s.top20_total), "after costs, compounded", s.top20_total >= 0 ? "up" : "down"),
+        tile("Top 20 portfolio", spct(s.top20_total), "compounded", s.top20_total >= 0 ? "up" : "down"),
         tile("Market index", spct(s.market_total), "cap-weighted"),
         tile("All shares, same plan", spct(s.all_total), "buy everything"),
         tile("Months beating the index", pct(s.beat_market), `${s.periods} one-month periods`),
@@ -497,18 +497,18 @@
         `Reading this honestly: the Top 20 ${vsIdx >= 0 ? "beat" : "trailed"} the market index by ${Math.abs(vsIdx * 100).toFixed(1)} points and ` +
         `${vsAll >= 0 ? "beat" : "trailed"} an equal-weight basket of every share by ${Math.abs(vsAll * 100).toFixed(1)} points. ` +
         `Only ${s.periods} months could be tested, so this curve is noisy; the table below uses every unseen day and is the fairer test. ` +
-        "Treat the scores as odds, not certainties: the edge is real but thin after costs."),
+        "Treat the scores as odds, not certainties: the edge is real but thin."),
       h("h2", null, "Does a bigger edge really win more often?"),
       h("p", { class: "sub" }, "Every unseen day, shares split into 10 equal groups by lead (chance of the take-profit first minus chance of the stop first), against what really happened with the plan (own take-profit / own stop / 1 month)."),
       h("div", { class: "tbl-wrap" }, h("table", null,
-        h("thead", null, h("tr", null, ["Group", "Cases", "Avg lead", "TP first", "Stop first", "Avg trade", "After ~1% costs"]
+        h("thead", null, h("tr", null, ["Group", "Cases", "Avg lead", "TP first", "Stop first", "Avg trade"]
           .map((c, i) => h("th", { class: i ? "r" : "" }, c)))),
         h("tbody", null, (x.deciles || []).map(g => h("tr", { style: "cursor:default" },
           h("td", null, g.group === 10 ? "10 (best, ≈ Buy)" : g.group === 1 ? "1 (worst, Sell)" : String(g.group)), h("td", { class: "r" }, g.n.toLocaleString()),
           h("td", { class: "r" }, `${(g.edge * 100).toFixed(0)} pts`), h("td", { class: "r g" }, pct(g.target)), h("td", { class: "r rd" }, pct(g.stop)),
-          h("td", { class: "r" }, spct(g.gross, 2)), h("td", { class: "r " + (g.net >= 0 ? "up" : "down") }, spct(g.net, 2))))))),
+          h("td", { class: "r " + (g.gross >= 0 ? "up" : "down") }, spct(g.gross, 2))))))),
       h("h2", null, "Does a bigger lead come true?"),
-      h("p", { class: "sub" }, "Unseen predictions at the monthly buy dates, grouped by lead, against the real trade result (before costs)."),
+      h("p", { class: "sub" }, "Unseen predictions at the monthly buy dates, grouped by lead, against the real trade result."),
       h("div", { class: "tbl-wrap" }, h("table", null,
         h("thead", null, h("tr", null, ["Lead", "Cases", "Avg lead", "Actual avg", "Actual median", "Gained 5%+", "Lost 5%+"]
           .map((c, i) => h("th", { class: i ? "r" : "" }, c)))),
@@ -518,11 +518,11 @@
       h("h2", null, "Does each verdict come true?"),
       h("p", { class: "sub" }, "Every unseen day and share, grouped by the verdict it had, against what happened with the plan (own take-profit / own stop / 1 month)."),
       h("div", { class: "tbl-wrap" }, h("table", null,
-        h("thead", null, h("tr", null, ["Verdict", "Share of cases", "TP first", "Stop first", "Neither", "Avg trade", "After ~1% costs"]
+        h("thead", null, h("tr", null, ["Verdict", "Share of cases", "TP first", "Stop first", "Neither", "Avg trade"]
           .map((c, i) => h("th", { class: i ? "r" : "" }, c)))),
         h("tbody", null, x.verdict_check.map(v => h("tr", { style: "cursor:default" }, h("td", null, badge(v.verdict)),
           h("td", { class: "r" }, pct(v.share)), h("td", { class: "r g" }, pct(v.target)), h("td", { class: "r rd" }, pct(v.stop)),
-          h("td", { class: "r" }, pct(v.neither)), h("td", { class: "r" }, spct(v.gross, 2)), h("td", { class: "r " + (v.net >= 0 ? "up" : "down") }, spct(v.net, 2))))))),
+          h("td", { class: "r" }, pct(v.neither)), h("td", { class: "r " + (v.gross >= 0 ? "up" : "down") }, spct(v.gross, 2))))))),
       h("p", { class: "small muted", style: "margin-top:6px" }, `For comparison, a random share reaches its take-profit first ${pct(x.base_target)} of the time and its stop first ${pct(x.base_stop)}.`),
       h("h2", null, "Calendar patterns in the data"),
       h("div", { class: "grid two" },
@@ -575,7 +575,7 @@
       h("h1", null, "Live record"),
       h("p", { class: "sub" }, `Every call the site has made since ${Charts.fmtDate(L.first_signal)}, saved the day it was made and never changed, then scored by what really happened: ` +
         "bought at that day's close, sold on the first day the high reached the take-profit, on the first close at or below the stop, or at the close on the sell-by date. " +
-        "These are the backtest's rules, so the two can be compared. Results are after ~1% round-trip costs."),
+        "These are the backtest's rules, so the two can be compared. Commission is not counted."),
       h("div", { class: "grid tiles" },
         tile("Calls saved", L.calls.toLocaleString(), "every share, every session"),
         tile("Finished", L.finished.toLocaleString(), "hit a level or reached sell-by"),
@@ -586,9 +586,9 @@
         "The tables below show only the calls that already hit their take-profit or stop, which are the quick movers, so they will look much better or worse than the final result. " +
         "From the first sell-by date on, the totals count only days whose whole month is over."),
       h("h2", null, "How each tag is doing" + (L.basis === "settled" ? ` (${L.settled_days} completed day${L.settled_days === 1 ? "" : "s"})` : " (early finishes only)")),
-      h("p", { class: "sub" }, "\"First day\" counts a share once when it gets a tag (a share that stays Buy for 10 sessions is one trade, not 10); \"every day\" counts every session's call. The last column is what the backtest promised on unseen days: take-profit first / stop first / average after costs."),
+      h("p", { class: "sub" }, "\"First day\" counts a share once when it gets a tag (a share that stays Buy for 10 sessions is one trade, not 10); \"every day\" counts every session's call. The last column is what the backtest promised on unseen days: take-profit first / stop first / average result."),
       h("div", { class: "tbl-wrap" }, h("table", null,
-        h("thead", null, h("tr", null, ["Tag", "Finished", "TP first", "Stop first", "Neither", "Avg days", "Avg after costs", "Backtest"]
+        h("thead", null, h("tr", null, ["Tag", "Finished", "TP first", "Stop first", "Neither", "Avg days", "Avg result", "Backtest"]
           .map((c, i) => h("th", { class: i ? "r" : "" }, c)))),
         h("tbody", null, L.by_tag.flatMap(v => [tagRow(v, v.first, "first day"), tagRow(v, v.all, "every day")])))),
       h("h2", null, "Do the odds come true?"),
@@ -609,7 +609,7 @@
           h("td", null, Charts.fmtDate(r.sell_by)), h("td", null, outcome(r)), h("td", null, r.exit_date ? Charts.fmtDate(r.exit_date) : "–"),
           h("td", { class: "r" }, r.days == null ? "–" : String(r.days)),
           r.status === "closed" ? h("td", { class: "r " + (r.net >= 0 ? "up" : "down") }, spct(r.net, 1))
-            : h("td", { class: "r muted", title: "Move so far, before costs" }, r.now == null ? "–" : spct(r.now, 1) + " so far"),
+            : h("td", { class: "r muted", title: "Move so far" }, r.now == null ? "–" : spct(r.now, 1) + " so far"),
           h("td", { class: "r small muted" }, r.status === "closed" || r.to_tp == null ? "" : spct(r.to_tp, 1) + " to TP")))))),
       h("p", { class: "small muted", style: "margin-top:6px" }, "Bought at the close of the signal day, as in the backtest; buying at the next session can be a little better or worse. " +
         "Prices are corrected for bonus shares and dividends, so a record-date drop is not counted as a stop. The full list of every call is in data/scorecard.csv in the repository."));
@@ -627,54 +627,50 @@
     const bdt = x => (x == null ? "–" : "Tk " + Math.round(x).toLocaleString("en-IN"));
     const sbdt = x => (x == null ? "–" : (x > 0 ? "+" : x < 0 ? "−" : "") + "Tk " + Math.abs(Math.round(x)).toLocaleString("en-IN"));
     const cls = x => (x == null ? "" : x >= 0 ? "up" : "down");
-    const closedRet = T.closed_invested ? T.closed_profit / T.closed_invested : null;
     const amts = Object.values(P.amounts).map(a => bdt(a)).join(" / ");
     const chart = h("div");
     const lotRow = r => h("tr", { onclick: () => go(r.symbol) },
       h("td", null, "#" + r.rank), h("td", null, h("b", null, r.symbol), " ", badge(r.verdict)),
       h("td", { class: "r" }, r.qty.toLocaleString("en-IN")), h("td", { class: "r" }, num(r.buy_price)), h("td", { class: "r" }, bdt(r.invested)),
-      h("td", null, r.best_date ? Charts.fmtDate(r.best_date) + (r.status === "open" ? " (so far)" : "") : "–"),
-      h("td", { class: "r g" }, r.sell_price == null ? "–" : num(r.sell_price)),
-      h("td", { class: "r" }, r.best_date ? String(r.days_held) : "–"),
-      h("td", { class: "r " + cls(r.profit) }, sbdt(r.profit)),
-      h("td", { class: "r " + cls(r.ret) }, spct(r.ret, 1)),
-      h("td", { class: "r small muted" }, r.status === "open" ? `${num(r.now_price)} · ${bdt(r.now_value)}` : "Sold"));
+      h("td", null, Charts.fmtDate(r.best_date) + (r.status === "open" ? " (so far)" : "")), h("td", { class: "r g" }, num(r.sell_price)),
+      h("td", { class: "r" }, String(r.days_held)), h("td", { class: "r" }, bdt(r.proceeds)),
+      h("td", { class: "r " + cls(r.profit) }, sbdt(r.profit)), h("td", { class: "r " + cls(r.ret) }, spct(r.ret, 1)));
     const dayCard = (d, open) => h("details", { class: "card pday", open: open || null },
       h("summary", null,
         h("span", { class: "pd-date" }, Charts.fmtDate(d.date)),
         h("span", { class: "pd-syms" }, d.lots.map(l => l.symbol).join(" · ")),
         h("span", { class: "pd-inv small muted" }, bdt(d.invested)),
-        d.status === "closed"
-          ? h("span", { class: "pd-pl " + cls(d.profit) }, sbdt(d.profit))
-          : h("span", { class: "pd-pl" }, h("span", { class: "small muted" }, "Open · "), d.profit == null ? h("span", { class: "muted" }, "bought today") : h("span", { class: cls(d.profit) }, sbdt(d.profit) + " best so far"))),
+        h("span", { class: "pd-pl" }, d.status === "open" ? h("span", { class: "small muted" }, "Open · best so far ") : null,
+          h("span", { class: cls(d.profit) }, `${sbdt(d.profit)} (${spct(d.ret, 1)})`))),
       h("div", { class: "tbl-wrap" }, h("table", null,
-        h("thead", null, h("tr", null, ["Pick", "Share", "Shares", "Bought at", "Invested", "Best day", "Best price", "Days", "Profit", "Return", "Today"]
+        h("thead", null, h("tr", null, ["Pick", "Share", "Shares", "Bought at", "Invested", "Best day", "Best price", "Days", "Sold for", "Profit", "Return"]
           .map((c, i) => h("th", { class: [2, 3, 4, 6, 7, 8, 9, 10].includes(i) ? "r" : "" }, c)))),
         h("tbody", null, d.lots.map(lotRow)))),
       d.status === "open" ? h("p", { class: "small muted", style: "margin:6px 0 0" },
-        `Window runs to ${Charts.fmtDate(d.lots[0].sell_by)}. If sold at today's close: ${sbdt(d.now_profit)} after costs.`) : null);
+        `Still inside its month (runs to ${Charts.fmtDate(d.lots[0].sell_by)}): best price so far, it can still go higher.`) : null);
     const out = h("div", null,
       h("h1", null, "Top-3 portfolio"),
       h("p", { class: "sub" }, `What if you bought the top 3 picks every day and sold each one at its best price within the next month? ` +
-        `Each session since ${Charts.fmtDate(P.days[P.days.length - 1].date)}, Tk 1,00,000 goes in: ${amts} for picks #1 / #2 / #3, whole shares at that day's close. ` +
-        `Each lot is sold at the highest day's high from the next session to its sell-by date (one month). Profits are after ~${pct(P.cost)} round-trip costs.`),
+        `Each session, Tk 1,00,000 goes in: ${amts} for picks #1 / #2 / #3, whole shares at that day's close. ` +
+        `Each lot is sold at the highest day's high from the next session to its sell-by date (one month). Commission is not counted. ` +
+        `A day is shown once ${T.buffer} days have passed since it was bought (${Charts.fmtDate(T.first)} to ${Charts.fmtDate(T.last)}): ` +
+        `${T.closed_days} days have finished their month (final), ${T.open_days} are still open and use the best price so far.`),
       h("div", { class: "note" }, h("b", null, "Best case, in hindsight. "),
         "Nobody knows the month's top in advance, so this is the most these picks could have made, not what you would really get. " +
         "The Live record page shows the same picks traded with their take-profit and stop."),
       h("div", { class: "grid tiles", style: "margin-top:12px" },
         tile("Total bought", bdt(T.invested), `${T.days} days · ${T.lots} lots`),
-        tile("Profit on sold lots", sbdt(T.closed_profit), `${T.closed_lots} lots · ${spct(closedRet, 1)} · ${T.closed_wins} of ${T.closed_lots} in profit`, cls(T.closed_profit)),
-        tile("Open lots, best so far", sbdt(T.open_profit_best), `${T.open_lots} lots · ${bdt(T.open_invested)} in`, cls(T.open_profit_best)),
-        tile("Open lots at today's price", sbdt(T.open_profit_now), `worth ${bdt(T.open_value)}`, cls(T.open_profit_now)),
-        tile("Cash needed", bdt(T.peak_cash), "most money in at once, re-using sale proceeds")),
+        tile("Total sold for", bdt(T.proceeds), `held ${num(T.avg_days, 1)} sessions on average`),
+        tile("Profit", sbdt(T.profit), `${spct(T.ret, 1)} on money bought · ${T.wins} of ${T.lots} lots in profit`, cls(T.profit)),
+        tile("Finished days", sbdt(T.closed_profit), `${T.closed_days} days, final`, cls(T.closed_profit)),
+        tile("Open days, best so far", sbdt(T.open_profit), `${T.open_days} days, can still rise`, cls(T.open_profit)),
+        tile("Cash needed", bdt(T.peak_cash), "most money in at once, re-using sale proceeds"),
+        tile("Return on cash needed", spct(T.peak_ret, 1), "profit ÷ cash needed", cls(T.peak_ret))),
       h("h2", null, "Profit over time"),
-      h("p", { class: "sub" }, "Sold lots at their best price (counted on the best day), plus lots still held at that day's close, after costs."),
+      h("p", { class: "sub" }, "Profit by each date, each lot counted on the day of its best price (for open days, the best so far)."),
       chart,
-      h("div", { class: "small muted", style: "margin-top:4px" }, h("span", { style: `color:${css("--s1")}` }, "━ "), "Total profit  ",
-        h("span", { style: `color:${css("--s3")}` }, "━ "), "Sold lots only"),
       h("h2", null, "Day by day"),
-      h("p", { class: "sub" }, `Newest first. Open a day to see its three lots; click a lot for the share's page. ` +
-        (T.next_close ? `Next window to close: ${Charts.fmtDate(T.next_close)}.` : "")),
+      h("p", { class: "sub" }, `Newest first. Open a day to see its three lots; click a lot for the share's page. A new day is added once it is ${T.buffer} days old.`),
       P.days.map((d, i) => dayCard(d, i === 0)),
       h("p", { class: "small muted", style: "margin-top:6px" }, "Prices are corrected for bonus shares and dividends. The full lot-by-lot record is in data/portfolio.csv in the repository."));
     requestAnimationFrame(() => {
@@ -683,8 +679,7 @@
         dates: c.dates, height: 260, label: "Top-3 portfolio profit", endLabels: true, zero: true,
         yFormat: v => (Math.abs(v) >= 1000 ? Math.round(v / 1000) + "k" : Math.round(v)),
         series: [
-          { name: "Total profit", values: c.total, color: css("--s1") },
-          { name: "Sold lots", values: c.realized, color: css("--s3") },
+          { name: "Profit", values: c.realized, color: css("--s3") },
         ].map(v => ({ ...v, fmt: n => sbdt(n) })),
       });
     });
@@ -722,8 +717,8 @@
         h("li", null, h("b", null, "Sell (either one): "), "the stop is more likely to come first than the take-profit while the price is at or above its usual level; or the price is more than 20% above its usual level without a +15 lead."),
         h("li", null, h("b", null, "Neutral: "), "everything else. Each share's page lists every condition it met or missed, the reasoning behind its plan, and what changed since the previous session."),
         h("li", null, h("b", null, "Usual price level: "), "the share's 2-year average, unless the share has moved to a new price range (last year's average 30%+ away from the year before's, like PENINSULA going from about Tk 11 to Tk 20–25). Then the old range would mislead, so last year's average is used."),
-        h("li", null, h("b", null, "Why it matters: "), "on unseen days, shares with a +15 lead that were below their usual level did much better (about +0.9% per trade before costs) than those above it (about +0.2%), and shares 20%+ above their usual level lost about 1.3% per trade after costs."),
-        h("li", null, h("b", null, "Honest check: "), "on unseen days, Buys reached their take-profit first about 60% of the time and hit their stop first about 17% (a random share: about 51% and 26%), about +0.9% per trade after ~1% costs. Sells hit their stop first 29% of the time and lost about 0.2% per trade after costs."),
+        h("li", null, h("b", null, "Why it matters: "), "on unseen days, shares with a +15 lead that were below their usual level did much better (about +0.9% per trade) than those above it (about +0.2%), and shares 20%+ above their usual level lost about 0.3% per trade."),
+        h("li", null, h("b", null, "Honest check: "), "on unseen days, Buys reached their take-profit first about 60% of the time and hit their stop first about 17% (a random share: about 51% and 26%), about +1.8% per trade. Sells hit their stop first 29% of the time and made only about +0.6% per trade. Commission is not counted."),
         h("li", null, h("b", null, "Confidence (0–100): "), "history, liquidity, cycle regularity and how clear-cut the odds are. Junk shares are scaled down by a quarter, dead ones by half."),
         h("li", null, h("b", null, "Ranking: "), "Buys first, then Neutral, each ordered by lead; at most 4 per sector when showing all sectors.")),
       h("h2", null, "Trade plans"),

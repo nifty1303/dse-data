@@ -15,8 +15,8 @@ Dhaka Stock Exchange data, plus a daily scoring site built from it.
 - `data/prices.csv`: daily prices for every instrument
 - `data/fundamentals.csv`: weekly company snapshots
 - `data/signals.csv`: each day's 1-month plan for every share: chance of reaching +5% before −5% (and the reverse), expected result, journey phase, tag (Buy / Neutral / Sell), confidence and rank. It's a forward record the model can never revise. From 5 Oct 2026 each row also keeps the plan as shown that day (price, take-profit, stop, sell-by); earlier rows were filled in from the same rules.
-- `data/scorecard.csv`: every call in `signals.csv` scored by what really happened (take-profit / stop / sold at sell-by, exit date, days held, result after costs), or still open. Shown on the site's **Live record** page.
-- `data/portfolio.csv`: the **Top-3 portfolio** what-if, one row per lot: every saved day Tk 1,00,000 buys ranks 1–3 (Tk 40,000 / 30,000 / 30,000, whole shares, at that day's close), each sold at the best day's high of the next month (hindsight best case, after ~1% costs). Shown on the site's **Top-3 portfolio** page.
+- `data/scorecard.csv`: every call in `signals.csv` scored by what really happened (take-profit / stop / sold at sell-by, exit date, days held, result), or still open. Shown on the site's **Live record** page.
+- `data/portfolio.csv`: the **Top-3 portfolio** what-if, one row per lot: every saved day Tk 1,00,000 buys ranks 1–3 (Tk 40,000 / 30,000 / 30,000, whole shares, at that day's close), each sold at the best day's high of the next month (hindsight best case). A day is kept once it is 15 days old; until its month is over it is marked open and uses the best price so far. Shown on the site's **Top-3 portfolio** page.
 - `update.py`: the downloader
 - `analyze.py` + `analysis/`: the scoring pipeline
   - `prep.py`: loads the data and corrects bonus-share / dividend price drops
@@ -43,7 +43,7 @@ Goal: at least +5% within a month. Buy today; keep a sell order at the share's t
 - **Sell** (either one): the stop is more likely first while the price is at or above its usual level, or the price is 20%+ above it without a +15 lead.
 - **Neutral**: everything else. Each share gets a written rationale, its price vs its 2-year average, and a "what changed since the last session" list.
 
-On unseen days Buys reached their take-profit first ~60% of the time vs the stop ~17% (a random share: ~51% / ~26%), about +0.9% per trade after ~1% costs; Sells lost ~0.2% per trade after costs. The take-profit counts as reached when the day's high gets there (a resting sell order), the stop on the close.
+On unseen days Buys reached their take-profit first ~60% of the time vs the stop ~17% (a random share: ~51% / ~26%), about +1.8% per trade; Sells made ~+0.6% per trade. Commission is not counted anywhere. The take-profit counts as reached when the day's high gets there (a resting sell order), the stop on the close.
 
 ## One-time setup for the website
 

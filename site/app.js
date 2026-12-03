@@ -1,5 +1,5 @@
 // DSE Signals front end: one plan, the next month (buy now, sell at the share's own take-profit (+5% or more), at its own stop, or on the sell-by date).
-// Reads data/summary.json, data/track.json, data/scorecard.json and data/stocks/<SYM>.json.
+// Reads data/summary.json, data/track.json, data/scorecard.json, data/portfolio.json and data/stocks/<SYM>.json.
 (function () {
   const S = { summary: null, track: null, bySym: {}, cache: {}, sort: { key: "rank", dir: 1 }, filters: {}, q: "", range: 125, side: "buy", sector: "", phase: "", paidup: "" };
   const app = () => document.getElementById("app");
@@ -279,11 +279,14 @@
   }
 
   // ---------- Top picks
+  const SPIKE_MIN_VAL = 1;   // Tk mn traded today, so a jump from almost nothing doesn't count
   function pickList(side, sector, phase, paidup) {
     const by = side === "sell" ? "sscore" : "score";
     const pool = S.summary.stocks.filter(r => !NON_SHARE.has(r.sector) && (!sector || r.sector === sector) && (!phase || r.s.phase === phase)
       && (!paidup || r.paidup === paidup))
-      .sort((a, b) => b.s[by] - a.s[by]);
+    if (side === "volume") return pool.filter(r => r.vspike != null && r.val >= SPIKE_MIN_VAL)
+      .sort((a, b) => b.vspike - a.vspike).slice(0, 20);
+    pool.sort((a, b) => b.s[by] - a.s[by]);
     if (sector || phase || paidup) return pool.slice(0, 20);
     const out = [], count = {};
     for (const r of pool) {                       // at most 4 per sector when showing all sectors
@@ -307,25 +310,40 @@
     if (S.topQ) render(S.topQ);
     return h("div", null, h("div", { class: "search" }, h("span", { class: "ico", "aria-hidden": "true" }, "⌕"), input), results);
   }
+  function spikeTable(list) {
+    const mn = x => (x == null ? "–" : "Tk " + num(x, x < 10 ? 2 : 1) + " mn");
+    return h("div", { class: "tbl-wrap" }, h("table", null,
+      h("thead", null, h("tr", null, ["#", "Share", "Tag", "Close", "Change", "Turnover today", "20-day avg", "Spike", "Journey"]
+        .map((c, i) => h("th", { class: [3, 4, 5, 6, 7].includes(i) ? "r" : "" }, c)))),
+      h("tbody", null, list.map((r, i) => h("tr", { onclick: () => go(r.sym) },
+        h("td", null, String(i + 1)), h("td", null, h("b", null, r.sym), h("div", { class: "small muted" }, r.sector)),
+        h("td", null, badge(r.s.verdict)), h("td", { class: "r" }, num(r.close)),
+        h("td", { class: "r " + (r.chg >= 0 ? "up" : "down") }, spct(r.chg)),
+        h("td", { class: "r" }, mn(r.val)), h("td", { class: "r muted" }, mn(r.val20)),
+        h("td", { class: "r" }, h("b", null, num(r.vspike, 1) + "×")),
+        h("td", { class: "small" }, r.s.phase))))));
+  }
   function viewTop() {
     const s = S.summary, hz = HZ(), side = S.side, sector = S.sector, phase = S.phase || "", paidup = S.paidup || "";
     const list = pickList(side, sector, phase, paidup);
     const phases = Object.keys(hz.phases || {}).sort((a, b) => hz.phases[b] - hz.phases[a]);
     const sectors = [...new Set(s.stocks.map(r => r.sector))].filter(x => !NON_SHARE.has(x)).sort();
     const sideBtn = (v, label) => h("button", { class: side === v ? "on" : "", onclick: () => { S.side = v; route(); } }, label);
-    const title = `Top ${list.length} to ${side === "sell" ? "sell or avoid" : "buy"}${sector ? " in " + sector : ""}${phase ? " · " + phase.toLowerCase() : ""}${paidup ? " · " + paidup.toLowerCase() + " paid-up" : ""}`;
-    const sub = side === "sell"
+    const title = `${side === "volume" ? `Top ${list.length} volume spikes` : `Top ${list.length} to ${side === "sell" ? "sell or avoid" : "buy"}`}${sector ? " in " + sector : ""}${phase ? " · " + phase.toLowerCase() : ""}${paidup ? " · " + paidup.toLowerCase() + " paid-up" : ""}`;
+    const sub = side === "volume"
+      ? `Shares whose turnover today is the most above their own average of the last 20 sessions (only shares with Tk ${SPIKE_MIN_VAL} mn+ traded today). A sudden jump in volume often means something is going on: news, accumulation, or an operator move. It is not a buy signal on its own; check the tag and the share's page.`
+      : side === "sell"
       ? `Sell = more likely to hit its stop than its take-profit while not cheap, or stretched 20%+ above its usual price level without upside odds. Worst first.`
       : `Buy = take-profit first beats stop first by 15+ points, the price is below its usual level, the share is not Turning down or falling hard, a falling share shows a turn-up sign, and in a gloomy or overheated market it is doing better than the market.`;
     const showExtras = side === "buy" && !sector && !phase && !paidup;
-    const wrongSide = list.filter(r => r.s.verdict !== (side === "buy" ? "Buy" : "Sell")).length;
+    const wrongSide = side === "volume" ? 0 : list.filter(r => r.s.verdict !== (side === "buy" ? "Buy" : "Sell")).length;
     return h("div", null,
       moodBanner(s.mood),
       searchBox(),
       h("div", { class: "page-head" },
-        h("div", null, h("h1", null, title), h("p", { class: "sub", style: "margin:0" }, sub + (sector ? "" : " At most 4 per sector.")))),
+        h("div", null, h("h1", null, title), h("p", { class: "sub", style: "margin:0" }, sub + (sector || side === "volume" ? "" : " At most 4 per sector.")))),
       h("div", { class: "filters" },
-        h("div", { class: "seg", role: "tablist", "aria-label": "Buy or sell" }, sideBtn("buy", "Buy"), sideBtn("sell", "Sell")),
+        h("div", { class: "seg", role: "tablist", "aria-label": "Buy, sell or volume spike" }, sideBtn("buy", "Buy"), sideBtn("sell", "Sell"), sideBtn("volume", "Volume spike")),
         h("select", { "aria-label": "Sector", onchange: e => { S.sector = e.target.value; route(); } },
           h("option", { value: "" }, "All sectors"), sectors.map(x => h("option", { value: x, selected: sector === x ? "" : null }, x))),
         h("select", { "aria-label": "Journey", onchange: e => { S.phase = e.target.value; route(); } },
@@ -334,10 +352,12 @@
           h("option", { value: "" }, "Any paid-up"), PAIDUP.map(x => h("option", { value: x, selected: paidup === x ? "" : null },
             `${x} paid-up (${PAIDUP_RANGE[x]}) · ${s.stocks.filter(r => r.paidup === x && !NON_SHARE.has(r.sector)).length}`)))),
       dist(),
-      timingTip(),
+      side === "volume" ? null : timingTip(),
       wrongSide ? h("div", { class: "note", style: "margin-bottom:12px" },
         `${wrongSide} share(s) in this list are Neutral: there aren't ${list.length} ${side === "buy" ? "Buys" : "Sells"} with these filters, so the next best are shown.`) : null,
-      list.length ? h("div", { class: "picks" }, list.map((r, i) => pickCard(r, i + 1, side))) : h("div", { class: "empty" }, "No shares in this sector."),
+      !list.length ? h("div", { class: "empty" }, "No shares match these filters.")
+        : side === "volume" ? spikeTable(list)
+        : h("div", { class: "picks" }, list.map((r, i) => pickCard(r, i + 1, side))),
       showExtras ? h("div", { class: "grid two", style: "margin-top:14px" },
         h("div", { class: "card" }, h("h3", null, "New in the Top 20 today"),
           hz.new_entries.length ? h("div", { class: "chips" }, hz.new_entries.map(x => h("button", { class: "chip", onclick: () => go(x) }, x)))
@@ -593,6 +613,82 @@
           h("td", { class: "r small muted" }, r.status === "closed" || r.to_tp == null ? "" : spct(r.to_tp, 1) + " to TP")))))),
       h("p", { class: "small muted", style: "margin-top:6px" }, "Bought at the close of the signal day, as in the backtest; buying at the next session can be a little better or worse. " +
         "Prices are corrected for bonus shares and dividends, so a record-date drop is not counted as a stop. The full list of every call is in data/scorecard.csv in the repository."));
+  }
+
+  // ---------- Top-3 portfolio: what if the top 3 picks were bought every day and sold at the month's best price
+  async function viewPortfolio() {
+    if (!S.port) {
+      const res = await fetch("data/portfolio.json", { cache: "no-cache" });
+      if (!res.ok) return h("div", { class: "note" }, "The Top-3 portfolio isn't available yet. It appears after the next site update.");
+      S.port = await res.json();
+    }
+    const P = S.port, T = P.totals;
+    if (!P.days.length) return h("div", { class: "note" }, "No saved picks yet.");
+    const bdt = x => (x == null ? "–" : "Tk " + Math.round(x).toLocaleString("en-IN"));
+    const sbdt = x => (x == null ? "–" : (x > 0 ? "+" : x < 0 ? "−" : "") + "Tk " + Math.abs(Math.round(x)).toLocaleString("en-IN"));
+    const cls = x => (x == null ? "" : x >= 0 ? "up" : "down");
+    const closedRet = T.closed_invested ? T.closed_profit / T.closed_invested : null;
+    const amts = Object.values(P.amounts).map(a => bdt(a)).join(" / ");
+    const chart = h("div");
+    const lotRow = r => h("tr", { onclick: () => go(r.symbol) },
+      h("td", null, "#" + r.rank), h("td", null, h("b", null, r.symbol), " ", badge(r.verdict)),
+      h("td", { class: "r" }, r.qty.toLocaleString("en-IN")), h("td", { class: "r" }, num(r.buy_price)), h("td", { class: "r" }, bdt(r.invested)),
+      h("td", null, r.best_date ? Charts.fmtDate(r.best_date) + (r.status === "open" ? " (so far)" : "") : "–"),
+      h("td", { class: "r g" }, r.sell_price == null ? "–" : num(r.sell_price)),
+      h("td", { class: "r" }, r.best_date ? String(r.days_held) : "–"),
+      h("td", { class: "r " + cls(r.profit) }, sbdt(r.profit)),
+      h("td", { class: "r " + cls(r.ret) }, spct(r.ret, 1)),
+      h("td", { class: "r small muted" }, r.status === "open" ? `${num(r.now_price)} · ${bdt(r.now_value)}` : "Sold"));
+    const dayCard = (d, open) => h("details", { class: "card pday", open: open || null },
+      h("summary", null,
+        h("span", { class: "pd-date" }, Charts.fmtDate(d.date)),
+        h("span", { class: "pd-syms" }, d.lots.map(l => l.symbol).join(" · ")),
+        h("span", { class: "pd-inv small muted" }, bdt(d.invested)),
+        d.status === "closed"
+          ? h("span", { class: "pd-pl " + cls(d.profit) }, sbdt(d.profit))
+          : h("span", { class: "pd-pl" }, h("span", { class: "small muted" }, "Open · "), d.profit == null ? h("span", { class: "muted" }, "bought today") : h("span", { class: cls(d.profit) }, sbdt(d.profit) + " best so far"))),
+      h("div", { class: "tbl-wrap" }, h("table", null,
+        h("thead", null, h("tr", null, ["Pick", "Share", "Shares", "Bought at", "Invested", "Best day", "Best price", "Days", "Profit", "Return", "Today"]
+          .map((c, i) => h("th", { class: [2, 3, 4, 6, 7, 8, 9, 10].includes(i) ? "r" : "" }, c)))),
+        h("tbody", null, d.lots.map(lotRow)))),
+      d.status === "open" ? h("p", { class: "small muted", style: "margin:6px 0 0" },
+        `Window runs to ${Charts.fmtDate(d.lots[0].sell_by)}. If sold at today's close: ${sbdt(d.now_profit)} after costs.`) : null);
+    const out = h("div", null,
+      h("h1", null, "Top-3 portfolio"),
+      h("p", { class: "sub" }, `What if you bought the top 3 picks every day and sold each one at its best price within the next month? ` +
+        `Each session since ${Charts.fmtDate(P.days[P.days.length - 1].date)}, Tk 1,00,000 goes in: ${amts} for picks #1 / #2 / #3, whole shares at that day's close. ` +
+        `Each lot is sold at the highest day's high from the next session to its sell-by date (one month). Profits are after ~${pct(P.cost)} round-trip costs.`),
+      h("div", { class: "note" }, h("b", null, "Best case, in hindsight. "),
+        "Nobody knows the month's top in advance, so this is the most these picks could have made, not what you would really get. " +
+        "The Live record page shows the same picks traded with their take-profit and stop."),
+      h("div", { class: "grid tiles", style: "margin-top:12px" },
+        tile("Total bought", bdt(T.invested), `${T.days} days · ${T.lots} lots`),
+        tile("Profit on sold lots", sbdt(T.closed_profit), `${T.closed_lots} lots · ${spct(closedRet, 1)} · ${T.closed_wins} of ${T.closed_lots} in profit`, cls(T.closed_profit)),
+        tile("Open lots, best so far", sbdt(T.open_profit_best), `${T.open_lots} lots · ${bdt(T.open_invested)} in`, cls(T.open_profit_best)),
+        tile("Open lots at today's price", sbdt(T.open_profit_now), `worth ${bdt(T.open_value)}`, cls(T.open_profit_now)),
+        tile("Cash needed", bdt(T.peak_cash), "most money in at once, re-using sale proceeds")),
+      h("h2", null, "Profit over time"),
+      h("p", { class: "sub" }, "Sold lots at their best price (counted on the best day), plus lots still held at that day's close, after costs."),
+      chart,
+      h("div", { class: "small muted", style: "margin-top:4px" }, h("span", { style: `color:${css("--s1")}` }, "━ "), "Total profit  ",
+        h("span", { style: `color:${css("--s3")}` }, "━ "), "Sold lots only"),
+      h("h2", null, "Day by day"),
+      h("p", { class: "sub" }, `Newest first. Open a day to see its three lots; click a lot for the share's page. ` +
+        (T.next_close ? `Next window to close: ${Charts.fmtDate(T.next_close)}.` : "")),
+      P.days.map((d, i) => dayCard(d, i === 0)),
+      h("p", { class: "small muted", style: "margin-top:6px" }, "Prices are corrected for bonus shares and dividends. The full lot-by-lot record is in data/portfolio.csv in the repository."));
+    requestAnimationFrame(() => {
+      const c = P.curve;
+      Charts.line(chart, {
+        dates: c.dates, height: 260, label: "Top-3 portfolio profit", endLabels: true, zero: true,
+        yFormat: v => (Math.abs(v) >= 1000 ? Math.round(v / 1000) + "k" : Math.round(v)),
+        series: [
+          { name: "Total profit", values: c.total, color: css("--s1") },
+          { name: "Sold lots", values: c.realized, color: css("--s3") },
+        ].map(v => ({ ...v, fmt: n => sbdt(n) })),
+      });
+    });
+    return out;
   }
 
   function viewHow() {
@@ -916,7 +1012,7 @@
   }
 
   // ---------- routing
-  const TABS = [["top", "Top picks"], ["mine", "My stocks"], ["all", "All shares"], ["sectors", "Sectors"], ["track", "Track record"], ["live", "Live record"], ["how", "How it works"]];
+  const TABS = [["top", "Top picks"], ["mine", "My stocks"], ["all", "All shares"], ["sectors", "Sectors"], ["track", "Track record"], ["live", "Live record"], ["portfolio", "Top-3 portfolio"], ["how", "How it works"]];
   async function route() {
     const hash = decodeURIComponent(location.hash.slice(1)) || "top";
     const [view, arg] = hash.split("/");
@@ -929,6 +1025,7 @@
       else if (view === "all") node = viewAll();
       else if (view === "track") node = viewTrack();
       else if (view === "live") node = await viewLive();
+      else if (view === "portfolio") node = await viewPortfolio();
       else if (view === "how") node = viewHow();
       else node = viewTop();
     } catch (e) {

@@ -16,6 +16,7 @@ Dhaka Stock Exchange data, plus a daily scoring site built from it.
 - `data/fundamentals.csv`: weekly company snapshots
 - `data/signals.csv`: each day's 1-month plan for every share: chance of reaching +5% before −5% (and the reverse), expected result, journey phase, tag (Buy / Neutral / Sell), confidence and rank. It's a forward record the model can never revise. From 5 Oct 2026 each row also keeps the plan as shown that day (price, take-profit, stop, sell-by); earlier rows were filled in from the same rules.
 - `data/scorecard.csv`: every call in `signals.csv` scored by what really happened (take-profit / stop / sold at sell-by, exit date, days held, result after costs), or still open. Shown on the site's **Live record** page.
+- `data/portfolio.csv`: the **Top-3 portfolio** what-if, one row per lot: every saved day Tk 1,00,000 buys ranks 1–3 (Tk 40,000 / 30,000 / 30,000, whole shares, at that day's close), each sold at the best day's high of the next month (hindsight best case, after ~1% costs). Shown on the site's **Top-3 portfolio** page.
 - `update.py`: the downloader
 - `analyze.py` + `analysis/`: the scoring pipeline
   - `prep.py`: loads the data and corrects bonus-share / dividend price drops
@@ -25,6 +26,7 @@ Dhaka Stock Exchange data, plus a daily scoring site built from it.
   - `backtest.py`: the honest track record
   - `report.py`: the site's data files
   - `scorecard.py`: the live record (scores every saved call with the backtest's rules)
+  - `portfolio.py`: the Top-3 portfolio what-if
 - `site/`: the website (plain HTML/JS). `analyze.py` writes its data into `site/data/`.
 
 Run locally: `pip install -r requirements.txt && python analyze.py`, then `python -m http.server -d site` and open http://localhost:8000.

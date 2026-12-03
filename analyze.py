@@ -28,13 +28,14 @@ import warnings
 import numpy as np
 import pandas as pd
 
-from analysis import backtest, expected as E, features, model, prep, report, scorecard
+from analysis import backtest, expected as E, features, model, portfolio, prep, report, scorecard
 
 SITE_DATA = "site/data"
 SIGNALS_CSV = "data/signals.csv"
 SIGNAL_COLS = ["date", "symbol", "horizon", "buy", "sell", "move", "direction", "exp", "hit", "phase", "conf", "verdict", "rank",
                "price", "take_profit", "stop", "sell_by"]   # the plan as shown that day, so each call can be scored later
 SCORECARD_CSV = "data/scorecard.csv"
+PORTFOLIO_CSV = "data/portfolio.csv"
 BUCKETS = ([-9, 0, 0.1, 0.2, 0.3, 9], ["Below 0 (stop more likely)", "0 to +10 pts", "+10 to +20 pts", "+20 to +30 pts", "+30 pts or more"])
 
 
@@ -193,6 +194,10 @@ def main():
     sc.to_csv(SCORECARD_CSV, index=False)
     report._dump(scorecard.summary(sc, tcheck, today), f"{args.out}/scorecard.json")
     log(f"live record: {(sc['status'] == 'closed').sum()} calls closed, {(sc['status'] == 'open').sum()} open")
+    lots = portfolio.build(sig, m)
+    lots.to_csv(PORTFOLIO_CSV, index=False)
+    report._dump(portfolio.summary(lots, m), f"{args.out}/portfolio.json")
+    log(f"top-3 portfolio: {len(lots)} lots over {lots['date'].nunique() if len(lots) else 0} days")
     t = tables[key]
     print(t.sort_values("rank_score", ascending=False).head(8)[["hit", "stop_p", "stop_dist", "value", "phase", "verdict", "conf"]].round(3).to_string())
     print(t["verdict"].value_counts().to_string())

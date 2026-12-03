@@ -429,6 +429,11 @@ def build(m, panel, ex, H, market_mood, out_dir, run_kind):
                 "tag_why": tag_why, "rule_buy": rule_buy, "rule_sell": rule_sell,
                 "tag_since": str(since), "tag_days": n_days, "plan": plan}
 
+    # Sudden volume: today's turnover against its average over the previous 20 sessions.
+    val_today = m.value.iloc[-1]
+    val_avg20 = m.value.iloc[-21:-1].mean()
+    vspike = (val_today / val_avg20).where(val_avg20 > 0)
+
     stocks = []
     for sym in per["short"]["t"].index:
         p = pt.loc[sym]
@@ -447,6 +452,8 @@ def build(m, panel, ex, H, market_mood, out_dir, run_kind):
             "leg_days": _r(p["leg_days"], 0), "leg_typ": _r(typ, 0),
             "liq": _r(math.expm1(p["liq_value"]), 2) if not pd.isna(p["liq_value"]) else None,
             "junk": _r(p["junk_score"], 2),
+            "val": _r(val_today.get(sym), 2), "val20": _r(val_avg20.get(sym), 2), "vspike": _r(vspike.get(sym), 2),
+            "vol": _r(m.volume[sym].iloc[-1], 0),
             "spark": [_r(v, 2) for v in m.close[sym].iloc[-40:].values],
             "s": horizon_row("short", sym),
         })

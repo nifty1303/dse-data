@@ -335,3 +335,11 @@ td.adv-good { color: var(--buy-ink); } td.adv-bad { color: var(--sell-ink); font
 .expbox.odds .oddrow { display: flex; flex-wrap: wrap; gap: 6px 22px; }
 .expbox.odds .oddrow b { font-size: 22px; margin-right: 2px; }
 .expbox.odds .small { margin-top: 6px; }
+
+/* Top-3 portfolio: one collapsible card per buying day */
+.pday { margin: 8px 0; padding: 10px 14px; }
+.pday > summary { cursor: pointer; display: flex; flex-wrap: wrap; gap: 4px 14px; align-items: baseline; list-style-position: outside; }
+.pday > summary .pd-date { font-weight: 700; min-width: 92px; }
+.pday > summary .pd-syms { flex: 1 1 200px; }
+.pday > summary .pd-pl { font-weight: 700; margin-left: auto; }
+.pday[open] > summary { margin-bottom: 8px; }

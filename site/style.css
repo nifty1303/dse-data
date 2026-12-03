@@ -360,3 +360,27 @@ nav.tabs a.nav-port.on { background: var(--s1); color: #fff; }
 .pview .pdot { display: inline-block; width: 10px; height: 10px; border-radius: 50%; background: var(--pc); margin-right: 6px; }
 tr.thin td { opacity: .55; }
 .vfirst { display: inline-block; margin-top: 2px; font-size: 10px; font-weight: 700; padding: 1px 6px; border-radius: 99px; background: var(--s2); color: #fff; white-space: nowrap; }
+
+/* Volume spike: its own orange button; First-spike study in purple */
+:root { --vol: #e8620c; --study: #7c3aed; --study-wash: #f1ebfe; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) { --vol: #f27a2a; --study: #a78bfa; --study-wash: #261c3d; } }
+:root[data-theme="dark"] { --vol: #f27a2a; --study: #a78bfa; --study-wash: #261c3d; }
+.seg button.seg-vol { color: var(--vol); font-weight: 600; }
+.seg button.seg-vol.on { background: var(--vol); color: #fff; }
+.vswitch { display: flex; flex-wrap: wrap; gap: 10px; margin: 4px 0 14px; }
+.vbtn { border: 2px solid; border-radius: 12px; padding: 10px 18px; font-size: 15px; font-weight: 700; cursor: pointer; background: transparent; transition: background .15s, color .15s; }
+.vbtn.vb-today { border-color: var(--vol); color: var(--vol); }
+.vbtn.vb-today.on { background: var(--vol); color: #fff; }
+.vbtn.vb-study { border-color: var(--study); color: var(--study); background: var(--study-wash); }
+.vbtn.vb-study.on { background: linear-gradient(135deg, var(--study), #c026d3); border-color: transparent; color: #fff; box-shadow: 0 3px 10px color-mix(in srgb, var(--study) 40%, transparent); }
+.sstudy-intro { background: var(--study-wash); border-left: 5px solid var(--study); border-radius: var(--radius); padding: 12px 16px; }
+.sstudy-grid { grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); margin-top: 12px; }
+.sstudy-card { cursor: pointer; border-top: 4px solid var(--study); transition: box-shadow .15s, transform .15s; }
+.sstudy-card.t-buy { border-top-color: var(--buy); } .sstudy-card.t-neu { border-top-color: var(--neutral); } .sstudy-card.t-sell { border-top-color: var(--sell); }
+.sstudy-card.on { outline: 2px solid var(--study); outline-offset: 1px; }
+.sstudy-card:hover { transform: translateY(-1px); }
+.ss-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+.ss-big { font-size: 30px; font-weight: 800; margin-top: 6px; }
+.ss-tbl { width: 100%; margin-top: 8px; font-size: 13px; }
+.ss-tbl td { padding: 3px 0; border: 0; }
+.sday { border-left: 4px solid var(--study); }

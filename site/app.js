@@ -344,14 +344,83 @@
         h("label", { class: "small" }, minChk, ` Only shares with Tk ${SPIKE_MIN_VAL} mn+ traded today`), count),
       box);
   }
+  // ---------- First-spike study: first-day volume spikes bought next open, sold at the best price within the month
+  function spikeStudy() {
+    const box = h("div", null, h("div", { class: "empty small" }, "Loading the study…"));
+    const draw = () => {
+      const X = S.spikes, R = X.rules;
+      box.textContent = "";
+      if (!X.days.length) { box.appendChild(h("div", { class: "note" }, "No spike events old enough to judge yet.")); return; }
+      const basis = S.spBasis || "all", tagF = S.spTag || "All";
+      const TAGC = { All: "--s5x", Buy: "buy", Neutral: "neu", Sell: "sell" };
+      const cardFor = t => {
+        const st = t[basis];
+        const big = st.n ? spct(st.avg_best, 1) : "–";
+        return h("div", { class: "card sstudy-card t-" + TAGC[t.tag] + (tagF === t.tag ? " on" : ""), role: "button", tabindex: 0,
+          onclick: () => { S.spTag = t.tag; draw(); }, onkeydown: e => e.key === "Enter" && (S.spTag = t.tag, draw()) },
+          h("div", { class: "ss-head" }, t.tag === "All" ? h("b", null, "All spikes") : badge(t.tag), h("span", { class: "small muted" }, `${st.n || 0} events`)),
+          h("div", { class: "ss-big " + (st.n ? (st.avg_best >= 0 ? "up" : "down") : "") }, big),
+          h("div", { class: "small muted" }, "average best price within the window"),
+          st.n ? h("table", { class: "ss-tbl" }, h("tbody", null,
+            [["Median best", spct(st.med_best, 1)], ["Reached +5%", pct(st.hit5)], ["Reached +10%", pct(st.hit10)], ["Reached +20%", pct(st.hit20)],
+             ["Days to best (avg)", num(st.avg_days, 1)], ["Sold at window end", spct(st.avg_end, 1)], ["Up at window end", pct(st.end_up)],
+             ["Worst dip (avg)", spct(st.avg_worst, 1)]].map(([k, v]) => h("tr", { style: "cursor:inherit" }, h("td", null, k), h("td", { class: "r" }, h("b", null, v)))))) : null);
+      };
+      const basisBtn = (v, l) => h("button", { class: basis === v ? "on" : "", onclick: () => { S.spBasis = v; draw(); } }, l);
+      const evRow = e => h("tr", { onclick: () => go(e.symbol) },
+        h("td", null, String(e.rank)), h("td", null, h("b", null, e.symbol)), h("td", null, e.tag === "–" ? "–" : badge(e.tag)),
+        h("td", { class: "r" }, num(e.spike, 1) + "×"), h("td", { class: "r" }, "Tk " + num(e.turnover, e.turnover < 10 ? 2 : 1) + " mn"),
+        h("td", { class: "r " + (e.day_chg >= 0 ? "up" : "down") }, spct(e.day_chg)),
+        h("td", { class: "r" }, num(e.buy_price)), h("td", null, Charts.fmtDate(e.best_date)),
+        h("td", { class: "r g" }, num(e.best_price)), h("td", { class: "r " + (e.best_ret >= 0 ? "up" : "down") }, h("b", null, spct(e.best_ret, 1))),
+        h("td", { class: "r" }, String(e.days_to_best)), h("td", { class: "r " + (e.end_ret >= 0 ? "up" : "down") }, spct(e.end_ret, 1)),
+        h("td", { class: "r rd" }, spct(e.worst_ret, 1)));
+      const days = X.days.map(d => ({ ...d, ev: d.events.filter(e => (tagF === "All" || e.tag === tagF) && (basis === "all" || e.status === "closed")) }))
+        .filter(d => d.ev.length);
+      box.append(
+        h("div", { class: "sstudy-intro" },
+          h("p", { style: "margin:0" }, `Every day from ${Charts.fmtDate(X.first)} to ${Charts.fmtDate(X.last)}: the ${R.top_n} biggest `, h("b", null, "first-day"),
+            ` volume spikes (turnover ${R.spike_x}×+ its average of the previous ${R.spike_days} sessions while the day before wasn't a spike; Tk ${R.min_val} mn+ traded). ` +
+            `Bought at the next session's opening price, sold at the best day's high from day ${R.min_hold} after buying to one month later ` +
+            `(day ${R.min_hold} to day ${R.buffer} if the month isn't over yet). Split by the share's tag on the spike day. Commission is not counted.`),
+          h("p", { class: "small", style: "margin:8px 0 0" }, h("b", null, "Best price is hindsight: "),
+            "nobody sells exactly at the top, so read it as the room the share gave you. \"Sold at window end\" is the plain result of holding to the end.")),
+        h("div", { class: "filters", style: "margin-top:12px" },
+          h("div", { class: "seg" }, basisBtn("all", "All events"), basisBtn("closed", "Finished months only"))),
+        h("div", { class: "grid sstudy-grid" }, X.by_tag.map(cardFor)),
+        h("h2", null, `Day by day${tagF === "All" ? "" : " · " + tagF + " only"}`),
+        h("p", { class: "sub" }, "Newest first. Tap a card above to show one tag only; click a share for its page."),
+        days.length ? h("div", null, days.map((d, i) => h("details", { class: "card pday sday", open: i === 0 ? "" : null },
+          h("summary", null, h("span", { class: "pd-date" }, Charts.fmtDate(d.date)),
+            h("span", { class: "pd-syms" }, d.ev.map(e => e.symbol).join(" · ")),
+            h("span", { class: "pd-pl" }, d.status === "open" ? h("span", { class: "small muted" }, "15-day · ") : null,
+              h("span", { class: "small muted" }, "avg best "), h("span", { class: d.avg_best >= 0 ? "up" : "down" }, spct(d.ev.reduce((a, e) => a + e.best_ret, 0) / d.ev.length, 1)))),
+          h("div", { class: "tbl-wrap" }, h("table", null,
+            h("thead", null, h("tr", null, ["#", "Share", "Tag", "Spike", "Turnover", "Day move", "Bought (open)", "Best day", "Best price", "Best", "Days", "At end", "Worst dip"]
+              .map((c, j) => h("th", { class: [3, 4, 5, 6, 8, 9, 10, 11, 12].includes(j) ? "r" : "" }, c)))),
+            h("tbody", null, d.ev.map(evRow)))))))
+          : h("div", { class: "empty" }, "No events for this choice."),
+        h("p", { class: "small muted", style: "margin-top:6px" }, "Prices are corrected for bonus shares and dividends. Every event is in data/spike_study.csv in the repository."));
+    };
+    if (S.spikes) draw();
+    else fetch("data/spikes.json", { cache: "no-cache" }).then(r => { if (!r.ok) throw 0; return r.json(); })
+      .then(x => { S.spikes = x; draw(); })
+      .catch(() => { box.textContent = ""; box.appendChild(h("div", { class: "note" }, "The study isn't available yet. It appears after the next site update.")); });
+    return box;
+  }
   function viewTop() {
     const s = S.summary, hz = HZ(), side = S.side, sector = S.sector, phase = S.phase || "", paidup = S.paidup || "";
     const list = pickList(side, sector, phase, paidup);
     const phases = Object.keys(hz.phases || {}).sort((a, b) => hz.phases[b] - hz.phases[a]);
     const sectors = [...new Set(s.stocks.map(r => r.sector))].filter(x => !NON_SHARE.has(x)).sort();
-    const sideBtn = (v, label) => h("button", { class: side === v ? "on" : "", onclick: () => { S.side = v; route(); } }, label);
-    const title = `${side === "volume" ? `Volume spike: all ${list.length} shares` : `Top ${list.length} to ${side === "sell" ? "sell or avoid" : "buy"}`}${sector ? " in " + sector : ""}${phase ? " · " + phase.toLowerCase() : ""}${paidup ? " · " + paidup.toLowerCase() + " paid-up" : ""}`;
-    const sub = side === "volume"
+    const sideBtn = (v, label) => h("button", { class: (side === v ? "on" : "") + (v === "volume" ? " seg-vol" : ""), onclick: () => { S.side = v; route(); } }, label);
+    const study = side === "volume" && S.volView === "study";
+    const vBtn = (v, label, cls) => h("button", { type: "button", class: "vbtn " + cls + ((S.volView || "today") === v ? " on" : ""),
+      onclick: () => { S.volView = v; route(); } }, label);
+    const vswitch = side === "volume" ? h("div", { class: "vswitch" }, vBtn("today", "📊 Today's spikes", "vb-today"), vBtn("study", "🔍 First-spike study", "vb-study")) : null;
+    const title = study ? "First-spike study" : `${side === "volume" ? `Volume spike: all ${list.length} shares` : `Top ${list.length} to ${side === "sell" ? "sell or avoid" : "buy"}`}${sector ? " in " + sector : ""}${phase ? " · " + phase.toLowerCase() : ""}${paidup ? " · " + paidup.toLowerCase() + " paid-up" : ""}`;
+    const sub = study ? "What happened after a share's first day of sudden volume, by its Buy / Neutral / Sell tag."
+      : side === "volume"
       ? `Every share, biggest first, by today's turnover against its own average of the previous 7 sessions (days with no trades, such as record dates, are left out). ` +
         `"1st day" marks a fresh spike: 2×+ today while yesterday was under 2×, so the move is just starting; "Yesterday" shows yesterday's spike the same way. Shares with under Tk ${SPIKE_MIN_VAL} mn traded today are greyed: a jump from almost nothing can look huge. A sudden jump in volume often means something is going on: news, accumulation, or an operator move. It is not a buy signal on its own; check the tag and the share's page.`
       : side === "sell"
@@ -366,18 +435,21 @@
         h("div", null, h("h1", null, title), h("p", { class: "sub", style: "margin:0" }, sub + (sector || side === "volume" ? "" : " At most 4 per sector.")))),
       h("div", { class: "filters" },
         h("div", { class: "seg", role: "tablist", "aria-label": "Buy, sell or volume spike" }, sideBtn("buy", "Buy"), sideBtn("sell", "Sell"), sideBtn("volume", "Volume spike")),
+        study ? null : h("span", { style: "display:contents" },
         h("select", { "aria-label": "Sector", onchange: e => { S.sector = e.target.value; route(); } },
           h("option", { value: "" }, "All sectors"), sectors.map(x => h("option", { value: x, selected: sector === x ? "" : null }, x))),
         h("select", { "aria-label": "Journey", onchange: e => { S.phase = e.target.value; route(); } },
           h("option", { value: "" }, "Any journey"), phases.map(x => h("option", { value: x, selected: phase === x ? "" : null }, `${PHASE_ICON[x] || ""} ${x} (${hz.phases[x]})`))),
         h("select", { "aria-label": "Paid-up capital", onchange: e => { S.paidup = e.target.value; route(); } },
           h("option", { value: "" }, "Any paid-up"), PAIDUP.map(x => h("option", { value: x, selected: paidup === x ? "" : null },
-            `${x} paid-up (${PAIDUP_RANGE[x]}) · ${s.stocks.filter(r => r.paidup === x && !NON_SHARE.has(r.sector)).length}`)))),
-      dist(),
+            `${x} paid-up (${PAIDUP_RANGE[x]}) · ${s.stocks.filter(r => r.paidup === x && !NON_SHARE.has(r.sector)).length}`))))),
+      vswitch,
+      study ? null : dist(),
       side === "volume" ? null : timingTip(),
       wrongSide ? h("div", { class: "note", style: "margin-bottom:12px" },
         `${wrongSide} share(s) in this list are Neutral: there aren't ${list.length} ${side === "buy" ? "Buys" : "Sells"} with these filters, so the next best are shown.`) : null,
-      !list.length ? h("div", { class: "empty" }, "No shares match these filters.")
+      study ? spikeStudy()
+        : !list.length ? h("div", { class: "empty" }, "No shares match these filters.")
         : side === "volume" ? spikeTable(list)
         : h("div", { class: "picks" }, list.map((r, i) => pickCard(r, i + 1, side))),
       showExtras ? h("div", { class: "grid two", style: "margin-top:14px" },

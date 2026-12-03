@@ -17,6 +17,7 @@ Dhaka Stock Exchange data, plus a daily scoring site built from it.
 - `data/signals.csv`: each day's 1-month plan for every share: chance of reaching +5% before −5% (and the reverse), expected result, journey phase, tag (Buy / Neutral / Sell), confidence and rank. It's a forward record the model can never revise. From 5 Oct 2026 each row also keeps the plan as shown that day (price, take-profit, stop, sell-by); earlier rows were filled in from the same rules.
 - `data/scorecard.csv`: every call in `signals.csv` scored by what really happened (take-profit / stop / sold at sell-by, exit date, days held, result), or still open. Shown on the site's **Live record** page.
 - `data/portfolio.csv`: the **Portfolio** what-if, one row per lot (column `set`: top3 / top5 / top10): every saved day Tk 1,00,000 buys the top picks (Top 3: 40,000 / 30,000 / 30,000; Top 5: 20,000 each; Top 10: 10,000 each; whole shares at that day's close), each sold at the best day's high from 3 days after buying to one month later (hindsight best case). Days whose month isn't over yet but are 15+ days old are marked open and use the best day's high of their first 15 days. Shown on the site's **Portfolio** page.
+- `data/spike_study.csv`: the **First-spike study**: each day since the first signal, the 10 biggest first-day volume spikes (turnover 2×+ its previous 7-session average while the day before wasn't; Tk 1 mn+ traded), bought at the next session's open and sold at the best day's high from day 3 to one month (day 3 to 15 if the month isn't over), split by the share's tag that day. Shown under **Top picks → Volume spike → First-spike study**.
 - `update.py`: the downloader
 - `analyze.py` + `analysis/`: the scoring pipeline
   - `prep.py`: loads the data and corrects bonus-share / dividend price drops
@@ -27,6 +28,7 @@ Dhaka Stock Exchange data, plus a daily scoring site built from it.
   - `report.py`: the site's data files
   - `scorecard.py`: the live record (scores every saved call with the backtest's rules)
   - `portfolio.py`: the Top 3 / 5 / 10 portfolio what-if
+  - `spikes.py`: the first-spike study
 - `site/`: the website (plain HTML/JS). `analyze.py` writes its data into `site/data/`.
 
 Run locally: `pip install -r requirements.txt && python analyze.py`, then `python -m http.server -d site` and open http://localhost:8000.

@@ -3,7 +3,7 @@ First-spike study: what happened after a share's first day of sudden volume?
 
 Each day since the first saved signal, take the 10 biggest *first-day* volume spikes
 (turnover 2x+ its average of the previous 7 sessions, leaving out no-trade days, while
-the day before was not a spike; at least Tk 1 mn traded). Buy at the next session's open,
+the day before was not a spike). Buy at the next session's open,
 then sell at the best day's high from 3 calendar days after buying (a share can't be sold
 sooner) up to one month. If the month isn't over yet but 15 days have passed, the best of
 day 3 to day 15 is used; younger events are left out. Commission is not counted.
@@ -18,7 +18,6 @@ import pandas as pd
 
 SPIKE_DAYS = 7
 SPIKE_X = 2.0
-MIN_VAL = 1.0          # Tk mn traded on the spike day
 TOP_N = 10
 MIN_HOLD_DAYS = 3
 BUFFER_DAYS = 15
@@ -33,7 +32,7 @@ def spike_table(m):
 
 def build(sig, m):
     ratio = spike_table(m)
-    first = (ratio >= SPIKE_X) & ~(ratio.shift(1).fillna(0) >= SPIKE_X) & (m.value >= MIN_VAL)
+    first = (ratio >= SPIKE_X) & ~(ratio.shift(1).fillna(0) >= SPIKE_X)
     equities = m.info.index[m.info["is_equity"]]
     raw_open = m.open * m.raw_close / m.close
     tags = sig[sig["horizon"] == "short"].set_index(["date", "symbol"])["verdict"]
@@ -100,7 +99,7 @@ def _clean(v):
 
 
 def summary(ev, m):
-    out = {"asof": str(m.dates[-1]), "rules": {"spike_days": SPIKE_DAYS, "spike_x": SPIKE_X, "min_val": MIN_VAL, "top_n": TOP_N,
+    out = {"asof": str(m.dates[-1]), "rules": {"spike_days": SPIKE_DAYS, "spike_x": SPIKE_X, "top_n": TOP_N,
            "min_hold": MIN_HOLD_DAYS, "buffer": BUFFER_DAYS}, "by_tag": [], "days": []}
     if ev.empty:
         return out

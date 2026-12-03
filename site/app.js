@@ -279,7 +279,6 @@
   }
 
   // ---------- Top picks
-  const SPIKE_MIN_VAL = 1;   // Tk mn traded today, so a jump from almost nothing doesn't count
   function pickList(side, sector, phase, paidup) {
     const by = side === "sell" ? "sscore" : "score";
     const pool = S.summary.stocks.filter(r => !NON_SHARE.has(r.sector) && (!sector || r.sector === sector) && (!phase || r.s.phase === phase)
@@ -315,13 +314,13 @@
     const count = h("span", { class: "small muted" });
     const render = () => {
       const q = (S.volQ || "").trim().toUpperCase();
-      const rows = list.filter(r => (!q || r.sym.includes(q)) && (!S.volMin || (r.val || 0) >= SPIKE_MIN_VAL) && (!S.volFirst || r.vfirst));
+      const rows = list.filter(r => (!q || r.sym.includes(q)) && (!S.volFirst || r.vfirst));
       count.textContent = `${rows.length} of ${list.length} shares`;
       box.textContent = "";
       box.appendChild(rows.length ? h("div", { class: "tbl-wrap" }, h("table", null,
         h("thead", null, h("tr", null, ["#", "Share", "Tag", "Close", "Change", "Turnover today", "7-day avg", "Spike", "Yesterday", "Journey"]
           .map((c, i) => h("th", { class: [3, 4, 5, 6, 7].includes(i) ? "r" : "" }, c)))),
-        h("tbody", null, rows.map(r => h("tr", { onclick: () => go(r.sym), class: (r.val || 0) < SPIKE_MIN_VAL ? "thin" : "" },
+        h("tbody", null, rows.map(r => h("tr", { onclick: () => go(r.sym) },
           h("td", null, String(list.indexOf(r) + 1)), h("td", null, h("b", null, r.sym), h("div", { class: "small muted" }, r.sector)),
           h("td", null, badge(r.s.verdict)), h("td", { class: "r" }, num(r.close)),
           h("td", { class: "r " + (r.chg >= 0 ? "up" : "down") }, spct(r.chg)),
@@ -335,13 +334,12 @@
     const input = h("input", { type: "search", placeholder: "Search a share, e.g. BRACBANK", autocomplete: "off", value: S.volQ || "",
       "aria-label": "Search volume list", oninput: e => { S.volQ = e.target.value; render(); } });
     const firstChk = h("input", { type: "checkbox", checked: S.volFirst ? "" : null, onchange: e => { S.volFirst = e.target.checked; render(); } });
-    const minChk = h("input", { type: "checkbox", checked: S.volMin ? "" : null, onchange: e => { S.volMin = e.target.checked; render(); } });
     render();
     return h("div", null,
       h("div", { class: "search", style: "margin-bottom:8px" }, h("span", { class: "ico", "aria-hidden": "true" }, "⌕"), input),
       h("div", { style: "display:flex;gap:14px;align-items:center;flex-wrap:wrap;margin-bottom:8px" },
         h("label", { class: "small" }, firstChk, " Only first-day spikes"),
-        h("label", { class: "small" }, minChk, ` Only shares with Tk ${SPIKE_MIN_VAL} mn+ traded today`), count),
+        count),
       box);
   }
   // ---------- First-spike study: first-day volume spikes bought next open, sold at the best price within the month
@@ -380,7 +378,7 @@
       box.append(
         h("div", { class: "sstudy-intro" },
           h("p", { style: "margin:0" }, `Every day from ${Charts.fmtDate(X.first)} to ${Charts.fmtDate(X.last)}: the ${R.top_n} biggest `, h("b", null, "first-day"),
-            ` volume spikes (turnover ${R.spike_x}×+ its average of the previous ${R.spike_days} sessions while the day before wasn't a spike; Tk ${R.min_val} mn+ traded). ` +
+            ` volume spikes (turnover ${R.spike_x}×+ its average of the previous ${R.spike_days} sessions while the day before wasn't a spike). ` +
             `Bought at the next session's opening price, sold at the best day's high from day ${R.min_hold} after buying to one month later ` +
             `(day ${R.min_hold} to day ${R.buffer} if the month isn't over yet). Split by the share's tag on the spike day. Commission is not counted.`),
           h("p", { class: "small", style: "margin:8px 0 0" }, h("b", null, "Best price is hindsight: "),
@@ -422,7 +420,7 @@
     const sub = study ? "What happened after a share's first day of sudden volume, by its Buy / Neutral / Sell tag."
       : side === "volume"
       ? `Every share, biggest first, by today's turnover against its own average of the previous 7 sessions (days with no trades, such as record dates, are left out). ` +
-        `"1st day" marks a fresh spike: 2×+ today while yesterday was under 2×, so the move is just starting; "Yesterday" shows yesterday's spike the same way. Shares with under Tk ${SPIKE_MIN_VAL} mn traded today are greyed: a jump from almost nothing can look huge. A sudden jump in volume often means something is going on: news, accumulation, or an operator move. It is not a buy signal on its own; check the tag and the share's page.`
+        `"1st day" marks a fresh spike: 2×+ today while yesterday was under 2×, so the move is just starting; "Yesterday" shows yesterday's spike the same way. A sudden jump in volume often means something is going on: news, accumulation, or an operator move. It is not a buy signal on its own; check the tag and the share's page.`
       : side === "sell"
       ? `Sell = more likely to hit its stop than its take-profit while not cheap, or stretched 20%+ above its usual price level without upside odds. Worst first.`
       : `Buy = take-profit first beats stop first by 15+ points, the price is below its usual level, the share is not Turning down or falling hard, a falling share shows a turn-up sign, and in a gloomy or overheated market it is doing better than the market.`;
@@ -842,17 +840,17 @@
     const labChip = l => h("span", { class: "slab " + LAB[l][1] }, LAB[l][0]);
     const all = Object.keys(Z.shares).filter(sym => S.bySym[sym] && !NON_SHARE.has(S.bySym[sym].sector)).map(sym => {
       const r = S.bySym[sym], z = Z.shares[sym];
-      return { sym, r, z, hb: habit(sym, mi), liq: (z.turn || 0) >= 1 };
+      return { sym, r, z, hb: habit(sym, mi) };
     }).filter(x => x.hb.n);
     const yrsTxt = hb => hb.yrs.map(x => `${x.y}: ${spct(x.v, 1)}`).join(", ");
     const mkLine = hb => hb.ex == null ? "" : ` (${spct(hb.ex, 1)} vs the market on average)`;
 
-    // best bets: liquid, strong/good habit, not tagged Sell; Buy tag first, then by habit vs market
+    // best bets: strong/good habit, not tagged Sell; Buy tag first, then by habit vs market
     const tagW = v => v === "Buy" ? 0 : v === "Neutral" ? 1 : 2;
-    const best = all.filter(x => x.liq && (x.hb.lab === "strong" || x.hb.lab === "good") && x.r.s.verdict !== "Sell")
+    const best = all.filter(x => (x.hb.lab === "strong" || x.hb.lab === "good") && x.r.s.verdict !== "Sell")
       .sort((a, b) => tagW(a.r.s.verdict) - tagW(b.r.s.verdict) || (a.hb.lab === "strong" ? 0 : 1) - (b.hb.lab === "strong" ? 0 : 1) || (b.hb.ex ?? b.hb.avg) - (a.hb.ex ?? a.hb.avg))
       .slice(0, 12);
-    const avoid = all.filter(x => x.liq && x.hb.lab === "avoid").sort((a, b) => a.hb.avg - b.hb.avg).slice(0, 10);
+    const avoid = all.filter(x => x.hb.lab === "avoid").sort((a, b) => a.hb.avg - b.hb.avg).slice(0, 10);
 
     const betCard = (x, i) => {
       const hb = x.hb, o = x.r.s, mtd = isNow ? x.z.mtd : null;
@@ -890,7 +888,7 @@
     const ORD = { strong: 0, good: 1, mixed: 2, avoid: 3 };
     const render = () => {
       const q = (S.seQ || "").trim().toUpperCase();
-      const rows = all.filter(x => (!S.seLiq || x.liq) && (!q || x.sym.includes(q)) && (!S.seGood || x.hb.lab === "strong" || x.hb.lab === "good"))
+      const rows = all.filter(x => (!q || x.sym.includes(q)) && (!S.seGood || x.hb.lab === "strong" || x.hb.lab === "good"))
         .sort((a, b) => ORD[a.hb.lab] - ORD[b.hb.lab] || b.hb.avg - a.hb.avg);
       count.textContent = `${rows.length} shares`;
       box.textContent = "";
@@ -916,7 +914,7 @@
     render();
 
     const mk = Z.years.map(y => Z.mkt[y][mi] == null ? null : `${y}: ${spct(Z.mkt[y][mi], 1)}`).filter(Boolean).join(", ");
-    const nStrong = all.filter(x => x.liq && x.hb.lab === "strong").length, nGood = all.filter(x => x.liq && x.hb.lab === "good").length;
+    const nStrong = all.filter(x => x.hb.lab === "strong").length, nGood = all.filter(x => x.hb.lab === "good").length;
     return h("div", { class: "season" },
       h("h1", null, isNow ? `Seasonality: what usually rises in ${MN}` : `Seasonality: ${MN}`),
       h("p", { class: "sub" }, `Many DSE shares repeat a yearly habit: the same months up, the same months down. This page shows how each share did in ${MN} ` +
@@ -924,9 +922,9 @@
       chips,
       h("div", { class: "tiles" },
         tile(`Typical share in ${MN}`, mk || "–", "the whole market's median, each year"),
-        tile("Strong habit", String(nStrong), "liquid shares up every year, beat the market every year, +3% or more", "up"),
-        tile("Good habit", String(nGood), "liquid shares up every year, +1% or more", "up"),
-        tile("Falls this month", String(all.filter(x => x.liq && x.hb.lab === "avoid").length), "liquid shares down every year, −2% or worse", "down")),
+        tile("Strong habit", String(nStrong), "shares up every year, beat the market every year, +3% or more", "up"),
+        tile("Good habit", String(nGood), "shares up every year, +1% or more", "up"),
+        tile("Falls this month", String(all.filter(x => x.hb.lab === "avoid").length), "shares down every year, −2% or worse", "down")),
       h("div", { class: "note season-how" }, h("b", null, "How to use it: "),
         h("ol", null,
           h("li", null, h("b", null, "Best case: "), "a Strong or Good habit ", h("i", null, "and"), " a Buy tag today. Both point the same way."),
@@ -935,8 +933,8 @@
           h("li", null, h("b", null, "Already ran up this month? "), `If a share has already made its usual ${MN} gain, the habit has little left to give.`),
           h("li", null, h("b", null, "Falls this month: "), "avoid buying, or sell into strength if you hold it."))),
       h("h2", null, `✅ Best seasonal buys for ${MN}`),
-      h("p", { class: "small muted", style: "margin-top:-6px" }, "Shares trading Tk 1 mn+ a day, with a Strong or Good habit and not tagged Sell. Buy-tagged first, then Strong before Good, then by how much they beat the market."),
-      best.length ? h("div", { class: "bets" }, best.map(betCard)) : h("div", { class: "empty" }, `No liquid share has a clear ${MN} habit without a Sell tag.`),
+      h("p", { class: "small muted", style: "margin-top:-6px" }, "Shares with a Strong or Good habit and not tagged Sell. Buy-tagged first, then Strong before Good, then by how much they beat the market."),
+      best.length ? h("div", { class: "bets" }, best.map(betCard)) : h("div", { class: "empty" }, `No share has a clear ${MN} habit without a Sell tag.`),
       h("h2", null, `⛔ Usually fall in ${MN}`),
       avoid.length ? h("div", { class: "tbl-wrap" }, h("table", null,
         h("thead", null, h("tr", null, ["Share", "Past years", "Average", "Tag now"].map((c, i) => h("th", { class: i === 2 ? "r" : "" }, c)))),
@@ -944,11 +942,11 @@
           h("td", null, h("b", null, x.sym), h("div", { class: "small muted" }, x.r.sector)),
           h("td", { class: "small" }, yrsTxt(x.hb)),
           h("td", { class: "r down" }, h("b", null, spct(x.hb.avg, 1))), h("td", null, badge(x.r.s.verdict)))))))
-        : h("div", { class: "empty" }, `No liquid share fell in every past ${MN}.`),
+        : h("div", { class: "empty" }, `No share fell in every past ${MN}.`),
       h("h2", null, `Every share in ${MN}`),
       h("div", { class: "search" }, h("span", { class: "ico", "aria-hidden": "true" }, "⌕"), input),
       h("div", { style: "display:flex;gap:14px;align-items:center;flex-wrap:wrap;margin:8px 0" },
-        chk("seLiq", "Only shares trading Tk 1 mn+ a day", true), chk("seGood", "Only Strong / Good habits", false), count),
+        chk("seGood", "Only Strong / Good habits", false), count),
       box,
       h("p", { class: "small muted", style: "margin-top:6px" }, "The month grid shows each calendar month's average (green up, red down). Click a cell, or a month above, to switch month."),
       h("div", { class: "note", style: "margin-top:12px" }, h("b", null, `Only ${Z.years.length} earlier years so far. `),

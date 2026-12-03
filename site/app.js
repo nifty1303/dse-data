@@ -926,7 +926,7 @@
         tile(`Typical share in ${MN}`, mk || "–", "the whole market's median, each year"),
         tile("Strong habit", String(nStrong), "liquid shares up every year, beat the market every year, +3% or more", "up"),
         tile("Good habit", String(nGood), "liquid shares up every year, +1% or more", "up"),
-        tile("Falls this month", String(avoid.length), "liquid shares down every year, −2% or worse", "down")),
+        tile("Falls this month", String(all.filter(x => x.liq && x.hb.lab === "avoid").length), "liquid shares down every year, −2% or worse", "down")),
       h("div", { class: "note season-how" }, h("b", null, "How to use it: "),
         h("ol", null,
           h("li", null, h("b", null, "Best case: "), "a Strong or Good habit ", h("i", null, "and"), " a Buy tag today. Both point the same way."),

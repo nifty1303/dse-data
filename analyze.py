@@ -28,7 +28,7 @@ import warnings
 import numpy as np
 import pandas as pd
 
-from analysis import backtest, expected as E, features, model, portfolio, prep, report, scorecard, spikes, spikes
+from analysis import backtest, expected as E, features, model, portfolio, prep, report, scorecard, spikes
 
 SITE_DATA = "site/data"
 SIGNALS_CSV = "data/signals.csv"
@@ -37,7 +37,6 @@ SIGNAL_COLS = ["date", "symbol", "horizon", "buy", "sell", "move", "direction", 
 SCORECARD_CSV = "data/scorecard.csv"
 PORTFOLIO_CSV = "data/portfolio.csv"
 SPIKES_CSV = "data/spike_study.csv"
-SPIKES_CSV = "data/spikes.csv"
 BUCKETS = ([-9, 0, 0.1, 0.2, 0.3, 9], ["Below 0 (stop more likely)", "0 to +10 pts", "+10 to +20 pts", "+20 to +30 pts", "+30 pts or more"])
 
 
@@ -204,14 +203,6 @@ def main():
     ev.to_csv(SPIKES_CSV, index=False)
     report._dump(spikes.summary(ev, m), f"{args.out}/spikes.json")
     log(f"first-spike study: {len(ev)} events")
-    # First-day volume spikes, tagged with the live call where saved, else the walk-forward (unseen-day) tag
-    tags = {str(d): t["verdict"].to_dict() for d, t in tables_all.items()}
-    for d, g in sig[sig["horizon"] == key].groupby("date"):
-        tags[str(d)] = dict(zip(g["symbol"], g["verdict"]))
-    ev = spikes.events(m, tags)
-    ev.to_csv(SPIKES_CSV, index=False)
-    report._dump(spikes.summary(ev, m), f"{args.out}/spikes.json")
-    log(f"first-day spikes: {len(ev)} events over {ev['date'].nunique() if len(ev) else 0} days")
     t = tables[key]
     print(t.sort_values("rank_score", ascending=False).head(8)[["hit", "stop_p", "stop_dist", "value", "phase", "verdict", "conf"]].round(3).to_string())
     print(t["verdict"].value_counts().to_string())

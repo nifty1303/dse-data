@@ -384,3 +384,23 @@ tr.thin td { opacity: .55; }
 .ss-tbl { width: 100%; margin-top: 8px; font-size: 13px; }
 .ss-tbl td { padding: 3px 0; border: 0; }
 .sday { border-left: 4px solid var(--study); }
+
+/* Odds rank button, ranking switch, Seasonality tab (teal) */
+:root { --odds: #0e7c86; --season: #0f8a5f; --season-wash: #e6f5ee; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) { --odds: #2bb3bf; --season: #3cc48f; --season-wash: #12291f; } }
+:root[data-theme="dark"] { --odds: #2bb3bf; --season: #3cc48f; --season-wash: #12291f; }
+.seg button.seg-odds { color: var(--odds); font-weight: 600; }
+.seg button.seg-odds.on { background: var(--odds); color: #fff; }
+.seasline { margin-top: 6px; padding: 5px 8px; border-radius: 8px; background: var(--season-wash); }
+.vbtn.vb-cur { border-color: var(--ink-2); color: var(--ink-2); }
+.vbtn.vb-cur.on { background: var(--ink-2); color: var(--surface); }
+.vbtn.vb-odds { border-color: var(--odds); color: var(--odds); }
+.vbtn.vb-odds.on { background: var(--odds); color: #fff; }
+nav.tabs a.nav-season { color: var(--season); font-weight: 600; border: 1.5px solid var(--season); }
+nav.tabs a.nav-season.on { background: var(--season); color: #fff; }
+.season h1 { border-left: 5px solid var(--season); padding-left: 10px; }
+.vbtn.vb-season, .vbtn.vb-season2 { border-color: var(--season); color: var(--season); background: var(--season-wash); }
+.vbtn.vb-season.on, .vbtn.vb-season2.on { background: linear-gradient(135deg, var(--season), var(--odds)); border-color: transparent; color: #fff; }
+.mstrip { display: grid; grid-template-columns: repeat(12, 18px); gap: 2px; }
+.mcell { display: inline-block; width: 18px; height: 18px; border-radius: 3px; font-size: 9px; line-height: 18px; text-align: center; color: var(--ink-2); border: 1px solid var(--border); }
+.mcell.now { outline: 2px solid var(--ink); outline-offset: 0; font-weight: 700; }

@@ -28,7 +28,9 @@ import warnings
 import numpy as np
 import pandas as pd
 
-from analysis import backtest, expected as E, features, model, portfolio, prep, report, scorecard, spikes
+import json
+
+from analysis import backtest, expected as E, features, model, odds as oddsrank, portfolio, prep, report, scorecard, seasonal, spikes
 
 SITE_DATA = "site/data"
 SIGNALS_CSV = "data/signals.csv"
@@ -195,10 +197,21 @@ def main():
     sc.to_csv(SCORECARD_CSV, index=False)
     report._dump(scorecard.summary(sc, tcheck, today), f"{args.out}/scorecard.json")
     log(f"live record: {(sc['status'] == 'closed').sum()} calls closed, {(sc['status'] == 'open').sum()} open")
+    # ---- seasonality (each share's habit for the coming month, from earlier years only) and the odds rank
+    close_all = seasonal.load_close()
+    sig_dates = sorted(sig["date"].astype(str).unique())
+    seas_long = seasonal.window(close_all, sig_dates)
+    seas_long.index = seas_long.index.set_levels(seas_long.index.levels[0].strftime("%Y-%m-%d"), level=0)
+    seas_long["seas"] = seasonal.score(seas_long)
+    osig = oddsrank.rank_signals(sig, m, seas_long["seas"])
     lots = portfolio.build_all(sig, m)
-    lots.to_csv(PORTFOLIO_CSV, index=False)
-    report._dump(portfolio.summary_all(lots, m), f"{args.out}/portfolio.json")
-    log(f"top-N portfolios: {len(lots)} lots")
+    olots = portfolio.build_all(osig, m)
+    pd.concat([lots.assign(ranking="current"), olots.assign(ranking="odds")]).to_csv(PORTFOLIO_CSV, index=False)
+    pj = portfolio.summary_all(lots, m)
+    pj["odds"] = portfolio.summary_all(olots, m)["sets"]
+    report._dump(pj, f"{args.out}/portfolio.json")
+    log(f"top-N portfolios: {len(lots)} lots by tag rank, {len(olots)} by odds rank; history for seasonality from {close_all.index[0].date()}")
+    add_odds_and_seasons(f"{args.out}/summary.json", tables[key], m, close_all, today, args.out)
     ev = spikes.build(sig, m)
     ev.to_csv(SPIKES_CSV, index=False)
     report._dump(spikes.summary(ev, m), f"{args.out}/spikes.json")
@@ -206,6 +219,48 @@ def main():
     t = tables[key]
     print(t.sort_values("rank_score", ascending=False).head(8)[["hit", "stop_p", "stop_dist", "value", "phase", "verdict", "conf"]].round(3).to_string())
     print(t["verdict"].value_counts().to_string())
+
+
+def add_odds_and_seasons(path, t, m, close_all, today, out):
+    """Today's odds rank and seasonal record on every share in summary.json, plus seasonal.json."""
+    w = seasonal.window(close_all, [today]).xs(pd.Timestamp(today), level="date")
+    w["seas"] = seasonal.score(w)
+    t20 = oddsrank.turnover20(m).iloc[-1]
+    eq = m.info["is_equity"].reindex(t.index).fillna(False)
+    liquid = (t20.reindex(t.index) >= oddsrank.MIN_TURNOVER) & eq
+    sc = oddsrank.score_day(t["hit"], w["seas"].reindex(t.index), liquid)
+    orank = sc.rank(ascending=False, method="first")
+    r = lambda x, n=4: None if x is None or pd.isna(x) else round(float(x), n)
+    with open(path) as f:
+        s = json.load(f)
+    for row in s["stocks"]:
+        k = row["sym"]
+        row["turn20"] = r(t20.get(k), 2)
+        row["orank"] = None if pd.isna(orank.get(k)) else int(orank[k])
+        row["oscore"] = r(sc.get(k))
+        x = w.loc[k] if k in w.index else None
+        row["seas"] = None if x is None or not x["seas_n"] else {
+            "avg": r(x["seas_avg"]), "up": r(x["seas_up"], 3), "n": int(x["seas_n"]), "ex": r(x["seas_ex"]),
+            "worst": r(x["seas_worst"]), "score": r(x["seas"], 5)}
+    s["odds_rules"] = {"min_turnover": oddsrank.MIN_TURNOVER, "seas_weight": oddsrank.SEAS_WEIGHT, "min_years": seasonal.MIN_YEARS}
+    report._dump(s, path)
+    # month-by-month habits for the Seasonality page
+    mo = seasonal.months(close_all)
+    mo = mo[mo.index < pd.Timestamp(today).to_period("M").to_timestamp()]          # whole months only
+    grid = {}
+    for k in t.index:
+        if k not in mo.columns:
+            continue
+        x = mo[k].dropna()
+        if not len(x):
+            continue
+        mon = np.asarray(x.index.month)
+        avg, up, n = x.groupby(mon).mean(), (x > 0).groupby(mon).sum(), x.groupby(mon).size()
+        grid[k] = {"avg": [r(avg.get(i)) for i in range(1, 13)], "up": [int(up.get(i, 0)) for i in range(1, 13)],
+                   "n": [int(n.get(i, 0)) for i in range(1, 13)],
+                   "years": {str(y): [r(x.get(pd.Timestamp(y, i, 1) + pd.offsets.MonthEnd(0))) for i in range(1, 13)] for y in sorted(set(x.index.year))}}
+    report._dump({"asof": str(today), "first": str(close_all.index[0].date()), "month": pd.Timestamp(today).month,
+                  "min_years": seasonal.MIN_YEARS, "grid": grid}, f"{out}/seasonal.json")
 
 
 def save_signals(tables, date, m, panel):

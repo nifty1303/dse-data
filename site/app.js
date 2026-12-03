@@ -254,7 +254,14 @@
       h("div", { class: "chips small" }, ORDER.filter(k => v[k]).map(k => h("span", null, badge(k), " ", v[k]))));
   }
 
-  function pickCard(r, pos, side) {
+  function seasLine(r) {
+    const x = r.seas, mn = (S.summary.odds_rules || {}).min_years || 3;
+    if (!x || x.n < mn) return h("div", { class: "seasline small muted" }, "📅 Seasonal habit: not enough years of history");
+    const up = Math.round(x.up * x.n);
+    return h("div", { class: "seasline small" }, "📅 Same month in past years: ", h("b", { class: x.avg >= 0 ? "up" : "down" }, spct(x.avg, 1)),
+      ` average, up ${up} of ${x.n} years, ${spct(x.ex, 1)} vs market`);
+  }
+  function pickCard(r, pos, side, extra) {
     const o = r.s;
     const lines = (side === "sell" ? o.caution : o.why).slice(0, 2);
     return h("div", { class: "pick", tabindex: 0, onclick: () => go(r.sym), onkeydown: e => e.key === "Enter" && go(r.sym) },
@@ -268,6 +275,7 @@
       expBlock(o, r),
       h("div", { class: "tagwhy small" }, o.tag_why),
       planLine(r),
+      extra === "odds" ? seasLine(r) : null,
       h("div", { class: "nums" }, moveStat(o), confStat(o), stat("tagged for", o.tag_days >= 60 ? "60+ d" : `${o.tag_days}d`)),
       lines.length ? h("ul", { class: "why" }, lines.map(t => h("li", null, t))) : null);
   }
@@ -285,6 +293,7 @@
     const pool = S.summary.stocks.filter(r => !NON_SHARE.has(r.sector) && (!sector || r.sector === sector) && (!phase || r.s.phase === phase)
       && (!paidup || r.paidup === paidup))
     if (side === "volume") return pool.sort((a, b) => (b.vspike ?? -1) - (a.vspike ?? -1));   // every share, biggest spike first
+    if (side === "odds") return pool.filter(r => r.orank != null).sort((a, b) => a.orank - b.orank).slice(0, 20);
     pool.sort((a, b) => b.s[by] - a.s[by]);
     if (sector || phase || paidup) return pool.slice(0, 20);
     const out = [], count = {};
@@ -413,28 +422,32 @@
     const list = pickList(side, sector, phase, paidup);
     const phases = Object.keys(hz.phases || {}).sort((a, b) => hz.phases[b] - hz.phases[a]);
     const sectors = [...new Set(s.stocks.map(r => r.sector))].filter(x => !NON_SHARE.has(x)).sort();
-    const sideBtn = (v, label) => h("button", { class: (side === v ? "on" : "") + (v === "volume" ? " seg-vol" : ""), onclick: () => { S.side = v; route(); } }, label);
+    const sideBtn = (v, label) => h("button", { class: (side === v ? "on" : "") + (v === "volume" ? " seg-vol" : v === "odds" ? " seg-odds" : ""), onclick: () => { S.side = v; route(); } }, label);
     const study = side === "volume" && S.volView === "study";
     const vBtn = (v, label, cls) => h("button", { type: "button", class: "vbtn " + cls + ((S.volView || "today") === v ? " on" : ""),
       onclick: () => { S.volView = v; route(); } }, label);
     const vswitch = side === "volume" ? h("div", { class: "vswitch" }, vBtn("today", "📊 Today's spikes", "vb-today"), vBtn("study", "🔍 First-spike study", "vb-study")) : null;
-    const title = study ? "First-spike study" : `${side === "volume" ? `Volume spike: all ${list.length} shares` : `Top ${list.length} to ${side === "sell" ? "sell or avoid" : "buy"}`}${sector ? " in " + sector : ""}${phase ? " · " + phase.toLowerCase() : ""}${paidup ? " · " + paidup.toLowerCase() + " paid-up" : ""}`;
+    const title = study ? "First-spike study" : `${side === "odds" ? `Top ${list.length} by odds rank` : side === "volume" ? `Volume spike: all ${list.length} shares` : `Top ${list.length} to ${side === "sell" ? "sell or avoid" : "buy"}`}${sector ? " in " + sector : ""}${phase ? " · " + phase.toLowerCase() : ""}${paidup ? " · " + paidup.toLowerCase() + " paid-up" : ""}`;
     const sub = study ? "What happened after a share's first day of sudden volume, by its Buy / Neutral / Sell tag."
       : side === "volume"
       ? `Every share, biggest first, by today's turnover against its own average of the previous 7 sessions (days with no trades, such as record dates, are left out). ` +
         `"1st day" marks a fresh spike: 2×+ today while yesterday was under 2×, so the move is just starting; "Yesterday" shows yesterday's spike the same way. Shares with under Tk ${SPIKE_MIN_VAL} mn traded today are greyed: a jump from almost nothing can look huge. A sudden jump in volume often means something is going on: news, accumulation, or an operator move. It is not a buy signal on its own; check the tag and the share's page.`
+      : side === "odds"
+      ? `A second ranking, next to the tags: shares ranked by the model's chance of reaching the take-profit before the stop, among shares that trade Tk ${(s.odds_rules || {}).min_turnover || 1} mn+ a day` +
+        ((s.odds_rules || {}).seas_weight ? `, tilted toward shares whose seasonal habit favours the coming month` : "") +
+        `. The Buy tag's extra rules (price below its usual level, falling-share checks, market mood) are not applied: on unseen days in 2025–26 this ranking did better for the top 3 / 5 / 10 (see the Portfolio page). Tags are shown for reference.`
       : side === "sell"
       ? `Sell = more likely to hit its stop than its take-profit while not cheap, or stretched 20%+ above its usual price level without upside odds. Worst first.`
       : `Buy = take-profit first beats stop first by 15+ points, the price is below its usual level, the share is not Turning down or falling hard, a falling share shows a turn-up sign, and in a gloomy or overheated market it is doing better than the market.`;
     const showExtras = side === "buy" && !sector && !phase && !paidup;
-    const wrongSide = side === "volume" ? 0 : list.filter(r => r.s.verdict !== (side === "buy" ? "Buy" : "Sell")).length;
+    const wrongSide = side === "volume" || side === "odds" ? 0 : list.filter(r => r.s.verdict !== (side === "buy" ? "Buy" : "Sell")).length;
     return h("div", null,
       moodBanner(s.mood),
       searchBox(),
       h("div", { class: "page-head" },
-        h("div", null, h("h1", null, title), h("p", { class: "sub", style: "margin:0" }, sub + (sector || side === "volume" ? "" : " At most 4 per sector.")))),
+        h("div", null, h("h1", null, title), h("p", { class: "sub", style: "margin:0" }, sub + (sector || side === "volume" || side === "odds" ? "" : " At most 4 per sector.")))),
       h("div", { class: "filters" },
-        h("div", { class: "seg", role: "tablist", "aria-label": "Buy, sell or volume spike" }, sideBtn("buy", "Buy"), sideBtn("sell", "Sell"), sideBtn("volume", "Volume spike")),
+        h("div", { class: "seg", role: "tablist", "aria-label": "Buy, sell or volume spike" }, sideBtn("buy", "Buy"), sideBtn("sell", "Sell"), sideBtn("odds", "🎯 Odds rank"), sideBtn("volume", "Volume spike")),
         study ? null : h("span", { style: "display:contents" },
         h("select", { "aria-label": "Sector", onchange: e => { S.sector = e.target.value; route(); } },
           h("option", { value: "" }, "All sectors"), sectors.map(x => h("option", { value: x, selected: sector === x ? "" : null }, x))),
@@ -451,7 +464,7 @@
       study ? spikeStudy()
         : !list.length ? h("div", { class: "empty" }, "No shares match these filters.")
         : side === "volume" ? spikeTable(list)
-        : h("div", { class: "picks" }, list.map((r, i) => pickCard(r, i + 1, side))),
+        : h("div", { class: "picks" }, list.map((r, i) => pickCard(r, i + 1, side === "odds" ? "buy" : side, side))),
       showExtras ? h("div", { class: "grid two", style: "margin-top:14px" },
         h("div", { class: "card" }, h("h3", null, "New in the Top 20 today"),
           hz.new_entries.length ? h("div", { class: "chips" }, hz.new_entries.map(x => h("button", { class: "chip", onclick: () => go(x) }, x)))
@@ -722,7 +735,13 @@
     S.pset = key;
     const [, label, colorVar] = PSETS.find(x => x[0] === key);
     const n = +key.slice(3);
-    const P = S.port.sets[key], T = P.totals;
+    const rk = S.port.odds && S.pRank === "odds" ? "odds" : "sets";
+    const SRC = S.port[rk];
+    const P = SRC[key], T = P.totals;
+    const rkBtn = (v, l, cls) => h("button", { type: "button", class: "vbtn " + cls + ((rk === "odds") === (v === "odds") ? " on" : ""),
+      onclick: () => { S.pRank = v; route(); } }, l);
+    const rankSwitch = S.port.odds ? h("div", { class: "vswitch", style: "margin-top:4px" },
+      rkBtn("current", "🏷 By tag rank (current Top picks)", "vb-cur"), rkBtn("odds", "🎯 By odds rank", "vb-odds")) : null;
     const bdt = x => (x == null ? "–" : "Tk " + Math.round(x).toLocaleString("en-IN"));
     const sbdt = x => (x == null ? "–" : (x > 0 ? "+" : x < 0 ? "−" : "") + "Tk " + Math.abs(Math.round(x)).toLocaleString("en-IN"));
     const cls = x => (x == null ? "" : x >= 0 ? "up" : "down");
@@ -732,18 +751,18 @@
     const compare = h("div", { class: "tbl-wrap" }, h("table", null,
       h("thead", null, h("tr", null, ["Portfolio", "Split of Tk 1,00,000", "Lots", "Profit", "Return", "In profit", "Cash needed", "Return on cash"]
         .map((c, i) => h("th", { class: i > 1 ? "r" : "" }, c)))),
-      h("tbody", null, PSETS.map(([k, l, c]) => {
-        const t = S.port.sets[k].totals, am = Object.values(S.port.sets[k].amounts);
+      h("tbody", null, (S.port.odds ? [["sets", "tag rank"], ["odds", "odds rank"]] : [["sets", ""]]).flatMap(([src, srcL]) => PSETS.map(([k, l, c]) => {
+        const t = S.port[src][k].totals, am = Object.values(S.port[src][k].amounts);
         const split = new Set(am).size === 1 ? `${bdt(am[0])} each` : am.map(a => Math.round(a / 1000) + "k").join(" / ");
-        return h("tr", { class: k === key ? "pcur" : "", style: `--pc:var(${c})`, onclick: () => { location.hash = "#portfolio/" + k; } },
-          h("td", null, h("span", { class: "pdot" }), h("b", null, l)), h("td", { class: "small" }, split),
+        return h("tr", { class: k === key && src === rk ? "pcur" : "", style: `--pc:var(${c})`, onclick: () => { S.pRank = src === "odds" ? "odds" : "current"; location.hash = "#portfolio/" + k; route(); } },
+          h("td", null, h("span", { class: "pdot" }), h("b", null, l), srcL ? h("span", { class: "small muted" }, " · " + srcL) : null), h("td", { class: "small" }, split),
           h("td", { class: "r" }, String(t.lots || 0)), h("td", { class: "r " + cls(t.profit) }, sbdt(t.profit)),
           h("td", { class: "r " + cls(t.ret) }, spct(t.ret, 1)), h("td", { class: "r" }, t.lots ? `${t.wins} of ${t.lots}` : "–"),
           h("td", { class: "r" }, bdt(t.peak_cash)), h("td", { class: "r " + cls(t.peak_ret) }, spct(t.peak_ret, 1)));
-      }))));
+      })))));
     const head = [h("h1", null, "Portfolio"),
       h("p", { class: "sub" }, "What if you bought the site's top picks every day and sold each one at its best price within the next month? Pick a portfolio size:"),
-      segBtns];
+      segBtns, rankSwitch];
     if (!P.days.length) return h("div", { class: "pview", style: `--pc:var(${colorVar})` }, head, h("div", { class: "note" }, "No saved picks yet."));
     const am = Object.values(P.amounts);
     const amts = new Set(am).size === 1 ? `${bdt(am[0])} for each of the top ${n}` : `${am.map(a => bdt(a)).join(" / ")} for picks ${am.map((_, i) => "#" + (i + 1)).join(" / ")}`;
@@ -768,7 +787,7 @@
       d.status === "open" ? h("p", { class: "small muted", style: "margin:6px 0 0" },
         `Its month isn't over yet (runs to ${Charts.fmtDate(d.lots[0].sell_by)}), so each lot uses the best price from day 3 to day ${T.buffer}.`) : null);
     const out = h("div", { class: "pview", style: `--pc:var(${colorVar})` }, ...head,
-      h("p", { class: "sub", style: "margin-top:12px" }, `${label}: each session, Tk 1,00,000 goes in: ${amts}, whole shares at that day's close. ` +
+      h("p", { class: "sub", style: "margin-top:12px" }, `${label}${rk === "odds" ? " by odds rank (take-profit chance among shares trading Tk 1 mn+ a day; see Top picks → Odds rank)" : " by tag rank (the current Top picks)"}: each session, Tk 1,00,000 goes in: ${amts}, whole shares at that day's close. ` +
         `Each lot is sold at the highest day's high from 3 days after buying (a share can't be sold sooner) to its sell-by date (one month). Commission is not counted. ` +
         `Days whose month is over use the best price of that month (${T.closed_days} days, final). Days whose month isn't over yet but are at least ${T.buffer} days old use the best price from day 3 to day ${T.buffer} (${T.open_days} days). ` +
         `Shown: ${Charts.fmtDate(T.first)} to ${Charts.fmtDate(T.last)}.`),
@@ -783,7 +802,7 @@
         tile(`Open days (${T.buffer}-day best)`, sbdt(T.open_profit), `${T.open_days} days`, cls(T.open_profit)),
         tile("Cash needed", bdt(T.peak_cash), "most money in at once, re-using sale proceeds"),
         tile("Return on cash needed", spct(T.peak_ret, 1), "profit ÷ cash needed", cls(T.peak_ret))),
-      h("h2", null, "Top 3 vs Top 5 vs Top 10"),
+      h("h2", null, S.port.odds ? "Top 3 vs Top 5 vs Top 10, by tag rank and by odds rank" : "Top 3 vs Top 5 vs Top 10"),
       compare,
       h("h2", null, "Profit over time"),
       h("p", { class: "sub" }, "Profit by each date, each lot counted on the day of its best price (for open days, the best from day 3 to day 15). All three portfolios, the selected one in bold."),
@@ -795,7 +814,7 @@
     requestAnimationFrame(() => {
       const c = P.curve, pos = Object.fromEntries(c.dates.map((d, i) => [d, i]));
       const align = k => {                       // other sets on this set's dates
-        const o = S.port.sets[k].curve, v = new Array(c.dates.length).fill(null);
+        const o = SRC[k].curve, v = new Array(c.dates.length).fill(null);
         let last = null;
         const m = Object.fromEntries((o.dates || []).map((d, i) => [d, o.realized[i]]));
         c.dates.forEach((d, i) => { if (m[d] != null) last = m[d]; v[i] = last; });
@@ -809,6 +828,72 @@
       });
     });
     return out;
+  }
+
+  // ---------- Seasonality: each share's yearly habit, and the best to buy for the coming month
+  const MON = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+  async function viewSeason() {
+    if (!S.season) {
+      const res = await fetch("data/seasonal.json", { cache: "no-cache" });
+      if (!res.ok) return h("div", { class: "note" }, "Seasonality isn't available yet. It appears after the next site update.");
+      S.season = await res.json();
+    }
+    const Z = S.season, mn = Z.min_years || 3, cur = Z.month - 1;
+    const mode = S.seMode || "mix";
+    const box = h("div"), count = h("span", { class: "small muted" });
+    const heat = v => {
+      if (v == null) return "transparent";
+      const a = Math.min(1, Math.abs(v) / 0.12);
+      return `color-mix(in srgb, var(${v >= 0 ? "--buy" : "--sell"}) ${Math.round(12 + a * 70)}%, transparent)`;
+    };
+    const strip = sym => {
+      const g = Z.grid[sym];
+      if (!g) return h("span", { class: "small muted" }, "–");
+      return h("div", { class: "mstrip" }, MON.map((m, i) => h("span", { class: "mcell" + (i === cur ? " now" : ""), style: `background:${heat(g.avg[i])}`,
+        title: g.n[i] ? `${m}: ${spct(g.avg[i], 1)} average, up ${g.up[i]} of ${g.n[i]} years` : `${m}: no data` }, m[0])));
+    };
+    const render = () => {
+      const q = (S.seQ || "").trim().toUpperCase();
+      let rows = S.summary.stocks.filter(r => !NON_SHARE.has(r.sector) && r.seas && r.seas.n >= (S.seAll ? 1 : mn)
+        && (!S.seLiq || (r.turn20 || 0) >= 1) && (!q || r.sym.includes(q)));
+      const rank = (arr, f) => { const v = arr.map(f).filter(x => x != null).sort((a, b) => a - b); return x => (x == null ? 0 : v.filter(y => y <= x).length / v.length); };
+      const rs = rank(rows, r => r.seas.score), rh = rank(rows, r => r.s.hit);
+      rows.forEach(r => { r._mix = rs(r.seas.score) + rh(r.s.hit); });
+      rows.sort((a, b) => mode === "mix" ? b._mix - a._mix : b.seas.score - a.seas.score);
+      count.textContent = `${rows.length} shares`;
+      box.textContent = "";
+      box.appendChild(rows.length ? h("div", { class: "tbl-wrap" }, h("table", null,
+        h("thead", null, h("tr", null, ["#", "Share", "Tag", "Next month, past years", "Years up", "vs market", "Worst year", "TP chance", "Turnover", "Month by month (avg)"]
+          .map((c, i) => h("th", { class: [3, 4, 5, 6, 7, 8].includes(i) ? "r" : "" }, c)))),
+        h("tbody", null, rows.slice(0, 200).map((r, i) => h("tr", { onclick: () => go(r.sym) },
+          h("td", null, String(i + 1)), h("td", null, h("b", null, r.sym), h("div", { class: "small muted" }, r.sector)),
+          h("td", null, badge(r.s.verdict)),
+          h("td", { class: "r " + (r.seas.avg >= 0 ? "up" : "down") }, h("b", null, spct(r.seas.avg, 1))),
+          h("td", { class: "r" }, `${Math.round(r.seas.up * r.seas.n)} of ${r.seas.n}`),
+          h("td", { class: "r " + (r.seas.ex >= 0 ? "up" : "down") }, spct(r.seas.ex, 1)),
+          h("td", { class: "r rd" }, spct(r.seas.worst, 1)),
+          h("td", { class: "r" }, pct(r.s.hit)), h("td", { class: "r muted" }, r.turn20 == null ? "–" : "Tk " + num(r.turn20, 1) + " mn"),
+          h("td", null, strip(r.sym)))))))
+        : h("div", { class: "empty" }, q ? `No share matches “${q}”` : "No shares with enough history yet."));
+    };
+    const modeBtn = (v, l, cls) => h("button", { type: "button", class: "vbtn " + cls + (mode === v ? " on" : ""), onclick: () => { S.seMode = v; route(); } }, l);
+    const chk = (k, l, def) => { if (S[k] == null) S[k] = def; return h("label", { class: "small" }, h("input", { type: "checkbox", checked: S[k] ? "" : null, onchange: e => { S[k] = e.target.checked; render(); } }), " " + l); };
+    const input = h("input", { type: "search", placeholder: "Search a share, e.g. SHEPHERD", autocomplete: "off", value: S.seQ || "",
+      "aria-label": "Search seasonality", oninput: e => { S.seQ = e.target.value; render(); } });
+    const filters = h("div", { style: "display:flex;gap:14px;align-items:center;flex-wrap:wrap;margin:8px 0" },
+      chk("seLiq", "Only shares trading Tk 1 mn+ a day", true), chk("seAll", `Include shares with under ${mn} years of history`, false), count);
+    render();
+    return h("div", { class: "season" },
+      h("h1", null, "Seasonality"),
+      h("p", { class: "sub" }, `Many DSE shares repeat a yearly habit: the same months up, the same months down. For each share, the return over the coming month (from today to a month from now) in every earlier year, ` +
+        `from ${Charts.fmtDate(Z.first)}. "vs market" takes out what the whole market did in those weeks. A habit needs at least ${mn} years. The grid shows each calendar month's average (green up, red down; this month outlined; hover a cell for details).`),
+      h("div", { class: "vswitch" }, modeBtn("mix", "📅🎯 Seasonal + odds (best to buy now)", "vb-season"), modeBtn("habit", "📅 Strongest seasonal habit", "vb-season2")),
+      h("p", { class: "small muted", style: "margin:-6px 0 8px" }, mode === "mix"
+        ? "Ranked by the seasonal habit for the coming month and the model's chance of reaching the take-profit first, equally weighted."
+        : "Ranked by the seasonal habit alone: the average against the market, trusted more with more years and when the years agree."),
+      h("div", { class: "search" }, h("span", { class: "ico", "aria-hidden": "true" }, "⌕"), input),
+      filters, box,
+      h("p", { class: "small muted", style: "margin-top:6px" }, "A habit is history, not a promise: results, dividends, news and the market can break it. Prices are corrected for bonus shares and dividends."));
   }
 
   function viewHow() {
@@ -1132,7 +1217,7 @@
   }
 
   // ---------- routing
-  const TABS = [["top", "Top picks"], ["mine", "My stocks"], ["all", "All shares"], ["sectors", "Sectors"], ["track", "Track record"], ["live", "Live record"], ["portfolio", "Portfolio"], ["how", "How it works"]];
+  const TABS = [["top", "Top picks"], ["mine", "My stocks"], ["all", "All shares"], ["sectors", "Sectors"], ["track", "Track record"], ["live", "Live record"], ["portfolio", "Portfolio"], ["season", "Seasonality"], ["how", "How it works"]];
   async function route() {
     const hash = decodeURIComponent(location.hash.slice(1)) || "top";
     const [view, arg] = hash.split("/");
@@ -1147,6 +1232,7 @@
       else if (view === "live") node = await viewLive();
       else if (view === "portfolio") node = await viewPortfolio(arg);
       else if (view === "how") node = viewHow();
+      else if (view === "season") node = await viewSeason();
       else node = viewTop();
     } catch (e) {
       console.error(e);
@@ -1174,7 +1260,7 @@
       setTheme(cur === "auto" ? "light" : cur === "light" ? "dark" : "auto"); route();
     });
     const nav = document.querySelector("nav.tabs");
-    TABS.forEach(([v, label]) => nav.appendChild(h("a", { href: "#" + v, "data-v": v, class: v === "portfolio" ? "nav-port" : null }, label)));
+    TABS.forEach(([v, label]) => nav.appendChild(h("a", { href: "#" + v, "data-v": v, class: v === "portfolio" ? "nav-port" : v === "season" ? "nav-season" : null }, label)));
     try {
       const [s, t] = await Promise.all([
         fetch("data/summary.json", { cache: "no-cache" }).then(r => r.json()),

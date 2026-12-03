@@ -9,9 +9,9 @@ best price you could have got. This is a hindsight best case, not a plan you can
 nobody knows the top in advance. Commission is not counted.
 
 Prices are the bonus / dividend corrected series, so a record-date drop is not counted
-as a loss. A day is kept once at least BUFFER_DAYS calendar days have passed since it was
-bought. If its month is over the lot is "closed" and its best price is final; otherwise it is
-"open" and shows the best price so far.
+as a loss. If its month is over the lot is "closed" and sold at the best price of that month. If not,
+but at least BUFFER_DAYS calendar days have passed, it is "open" and sold at the best price of
+its first BUFFER_DAYS days. Younger days are left out.
 """
 
 import numpy as np
@@ -38,11 +38,12 @@ def build(sig, m):
             continue
         cost_in = qty * r.price
         base = m.close.at[d, sym]
-        fut = m.dates[(m.dates > d) & (m.dates <= sb)]
-        hi = (m.high.loc[fut, sym] / base).dropna()
         if d > cutoff:                                   # bought too recently
             continue
         done = str(last) >= sb
+        end = sb if done else (pd.Timestamp(d) + pd.Timedelta(days=BUFFER_DAYS)).strftime("%Y-%m-%d")
+        fut = m.dates[(m.dates > d) & (m.dates <= end)]   # 1-month window, or the first 15 days if the month isn't over
+        hi = (m.high.loc[fut, sym] / base).dropna()
         row = {"date": d, "rank": int(r.rank), "symbol": sym, "verdict": r.verdict, "amount": amt, "qty": qty,
                "buy_price": round(float(r.price), 2), "invested": round(cost_in, 2), "sell_by": sb,
                "status": "closed" if done else "open", "sessions": int(len(fut))}

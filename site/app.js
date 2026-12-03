@@ -632,7 +632,7 @@
     const lotRow = r => h("tr", { onclick: () => go(r.symbol) },
       h("td", null, "#" + r.rank), h("td", null, h("b", null, r.symbol), " ", badge(r.verdict)),
       h("td", { class: "r" }, r.qty.toLocaleString("en-IN")), h("td", { class: "r" }, num(r.buy_price)), h("td", { class: "r" }, bdt(r.invested)),
-      h("td", null, Charts.fmtDate(r.best_date) + (r.status === "open" ? " (so far)" : "")), h("td", { class: "r g" }, num(r.sell_price)),
+      h("td", null, Charts.fmtDate(r.best_date) + (r.status === "open" ? " (15-day)" : "")), h("td", { class: "r g" }, num(r.sell_price)),
       h("td", { class: "r" }, String(r.days_held)), h("td", { class: "r" }, bdt(r.proceeds)),
       h("td", { class: "r " + cls(r.profit) }, sbdt(r.profit)), h("td", { class: "r " + cls(r.ret) }, spct(r.ret, 1)));
     const dayCard = (d, open) => h("details", { class: "card pday", open: open || null },
@@ -640,21 +640,21 @@
         h("span", { class: "pd-date" }, Charts.fmtDate(d.date)),
         h("span", { class: "pd-syms" }, d.lots.map(l => l.symbol).join(" · ")),
         h("span", { class: "pd-inv small muted" }, bdt(d.invested)),
-        h("span", { class: "pd-pl" }, d.status === "open" ? h("span", { class: "small muted" }, "Open · best so far ") : null,
+        h("span", { class: "pd-pl" }, d.status === "open" ? h("span", { class: "small muted" }, "Open · 15-day best ") : null,
           h("span", { class: cls(d.profit) }, `${sbdt(d.profit)} (${spct(d.ret, 1)})`))),
       h("div", { class: "tbl-wrap" }, h("table", null,
         h("thead", null, h("tr", null, ["Pick", "Share", "Shares", "Bought at", "Invested", "Best day", "Best price", "Days", "Sold for", "Profit", "Return"]
           .map((c, i) => h("th", { class: [2, 3, 4, 6, 7, 8, 9, 10].includes(i) ? "r" : "" }, c)))),
         h("tbody", null, d.lots.map(lotRow)))),
       d.status === "open" ? h("p", { class: "small muted", style: "margin:6px 0 0" },
-        `Still inside its month (runs to ${Charts.fmtDate(d.lots[0].sell_by)}): best price so far, it can still go higher.`) : null);
+        `Its month isn't over yet (runs to ${Charts.fmtDate(d.lots[0].sell_by)}), so each lot uses the best price of its first ${T.buffer} days.`) : null);
     const out = h("div", null,
       h("h1", null, "Top-3 portfolio"),
       h("p", { class: "sub" }, `What if you bought the top 3 picks every day and sold each one at its best price within the next month? ` +
         `Each session, Tk 1,00,000 goes in: ${amts} for picks #1 / #2 / #3, whole shares at that day's close. ` +
         `Each lot is sold at the highest day's high from the next session to its sell-by date (one month). Commission is not counted. ` +
-        `A day is shown once ${T.buffer} days have passed since it was bought (${Charts.fmtDate(T.first)} to ${Charts.fmtDate(T.last)}): ` +
-        `${T.closed_days} days have finished their month (final), ${T.open_days} are still open and use the best price so far.`),
+        `Days whose month is over use the best price of that month (${T.closed_days} days, final). Days whose month isn't over yet but are at least ${T.buffer} days old use the best price of their first ${T.buffer} days (${T.open_days} days). ` +
+        `Shown: ${Charts.fmtDate(T.first)} to ${Charts.fmtDate(T.last)}.`),
       h("div", { class: "note" }, h("b", null, "Best case, in hindsight. "),
         "Nobody knows the month's top in advance, so this is the most these picks could have made, not what you would really get. " +
         "The Live record page shows the same picks traded with their take-profit and stop."),
@@ -662,12 +662,12 @@
         tile("Total bought", bdt(T.invested), `${T.days} days · ${T.lots} lots`),
         tile("Total sold for", bdt(T.proceeds), `held ${num(T.avg_days, 1)} sessions on average`),
         tile("Profit", sbdt(T.profit), `${spct(T.ret, 1)} on money bought · ${T.wins} of ${T.lots} lots in profit`, cls(T.profit)),
-        tile("Finished days", sbdt(T.closed_profit), `${T.closed_days} days, final`, cls(T.closed_profit)),
-        tile("Open days, best so far", sbdt(T.open_profit), `${T.open_days} days, can still rise`, cls(T.open_profit)),
+        tile("Finished days (1 month)", sbdt(T.closed_profit), `${T.closed_days} days, final`, cls(T.closed_profit)),
+        tile(`Open days (${T.buffer}-day best)`, sbdt(T.open_profit), `${T.open_days} days`, cls(T.open_profit)),
         tile("Cash needed", bdt(T.peak_cash), "most money in at once, re-using sale proceeds"),
         tile("Return on cash needed", spct(T.peak_ret, 1), "profit ÷ cash needed", cls(T.peak_ret))),
       h("h2", null, "Profit over time"),
-      h("p", { class: "sub" }, "Profit by each date, each lot counted on the day of its best price (for open days, the best so far)."),
+      h("p", { class: "sub" }, "Profit by each date, each lot counted on the day of its best price (for open days, the best of their first 15 days)."),
       chart,
       h("h2", null, "Day by day"),
       h("p", { class: "sub" }, `Newest first. Open a day to see its three lots; click a lot for the share's page. A new day is added once it is ${T.buffer} days old.`),

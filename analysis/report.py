@@ -16,6 +16,9 @@ STAGE_LABEL = {"quiet": "Quiet", "accumulation": "Accumulation", "markup": "Mark
                "distribution": "Distribution", "dump": "Dump"}
 
 
+SPIKE_DAYS = 7      # volume spike: compare with the previous 7 sessions
+SPIKE_X = 2.0       # 2x the usual turnover counts as a spike
+
 def _r(x, n=4):
     try:
         x = float(x)
@@ -429,12 +432,18 @@ def build(m, panel, ex, H, market_mood, out_dir, run_kind):
                 "tag_why": tag_why, "rule_buy": rule_buy, "rule_sell": rule_sell,
                 "tag_since": str(since), "tag_days": n_days, "plan": plan}
 
-    # Sudden volume: today's turnover against its average over the previous 20 sessions,
+    # Sudden volume: a day's turnover against its average over the previous 7 sessions,
     # leaving out days with no trades (e.g. record dates, when the share doesn't trade).
-    val_today = m.value.iloc[-1].where(m.traded.iloc[-1])
-    prior = m.value.iloc[-21:-1]
-    val_avg20 = prior.where(m.traded.iloc[-21:-1] & (prior > 0)).mean()
-    vspike = (val_today / val_avg20).where(val_avg20 > 0)
+    # A short window, so a spike that started a few days ago drops out fast; "first day" means
+    # today is a spike (2x+) and yesterday wasn't.
+    def spike(i):
+        today = m.value.iloc[i].where(m.traded.iloc[i])
+        prior = m.value.iloc[i - SPIKE_DAYS:i]
+        avg = prior.where(m.traded.iloc[i - SPIKE_DAYS:i] & (prior > 0)).mean()
+        return today, avg, (today / avg).where(avg > 0)
+    val_today, val_avg20, vspike = spike(-1)
+    _, _, vspike_prev = spike(-2)
+    vfirst = (vspike >= SPIKE_X) & ~(vspike_prev.fillna(0) >= SPIKE_X)
 
     stocks = []
     for sym in per["short"]["t"].index:
@@ -455,6 +464,7 @@ def build(m, panel, ex, H, market_mood, out_dir, run_kind):
             "liq": _r(math.expm1(p["liq_value"]), 2) if not pd.isna(p["liq_value"]) else None,
             "junk": _r(p["junk_score"], 2),
             "val": _r(val_today.get(sym), 2), "val20": _r(val_avg20.get(sym), 2), "vspike": _r(vspike.get(sym), 2),
+            "vspike_prev": _r(vspike_prev.get(sym), 2), "vfirst": bool(vfirst.get(sym, False)),
             "vol": _r(m.volume[sym].iloc[-1], 0),
             "spark": [_r(v, 2) for v in m.close[sym].iloc[-40:].values],
             "s": horizon_row("short", sym),

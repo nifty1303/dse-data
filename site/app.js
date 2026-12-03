@@ -315,28 +315,32 @@
     const count = h("span", { class: "small muted" });
     const render = () => {
       const q = (S.volQ || "").trim().toUpperCase();
-      const rows = list.filter(r => (!q || r.sym.includes(q)) && (!S.volMin || (r.val || 0) >= SPIKE_MIN_VAL));
+      const rows = list.filter(r => (!q || r.sym.includes(q)) && (!S.volMin || (r.val || 0) >= SPIKE_MIN_VAL) && (!S.volFirst || r.vfirst));
       count.textContent = `${rows.length} of ${list.length} shares`;
       box.textContent = "";
       box.appendChild(rows.length ? h("div", { class: "tbl-wrap" }, h("table", null,
-        h("thead", null, h("tr", null, ["#", "Share", "Tag", "Close", "Change", "Turnover today", "20-day avg", "Spike", "Journey"]
+        h("thead", null, h("tr", null, ["#", "Share", "Tag", "Close", "Change", "Turnover today", "7-day avg", "Spike", "Yesterday", "Journey"]
           .map((c, i) => h("th", { class: [3, 4, 5, 6, 7].includes(i) ? "r" : "" }, c)))),
         h("tbody", null, rows.map(r => h("tr", { onclick: () => go(r.sym), class: (r.val || 0) < SPIKE_MIN_VAL ? "thin" : "" },
           h("td", null, String(list.indexOf(r) + 1)), h("td", null, h("b", null, r.sym), h("div", { class: "small muted" }, r.sector)),
           h("td", null, badge(r.s.verdict)), h("td", { class: "r" }, num(r.close)),
           h("td", { class: "r " + (r.chg >= 0 ? "up" : "down") }, spct(r.chg)),
           h("td", { class: "r" }, r.val ? mn(r.val) : "no trades"), h("td", { class: "r muted" }, mn(r.val20)),
-          h("td", { class: "r" }, h("b", null, r.vspike == null ? "–" : num(r.vspike, 1) + "×")),
+          h("td", { class: "r" }, h("b", null, r.vspike == null ? "–" : num(r.vspike, 1) + "×"),
+            r.vfirst ? h("div", null, h("span", { class: "vfirst" }, "1st day")) : null),
+          h("td", { class: "r muted" }, r.vspike_prev == null ? "–" : num(r.vspike_prev, 1) + "×"),
           h("td", { class: "small" }, r.s.phase))))))
         : h("div", { class: "empty" }, `No share matches “${q}”`));
     };
     const input = h("input", { type: "search", placeholder: "Search a share, e.g. BRACBANK", autocomplete: "off", value: S.volQ || "",
       "aria-label": "Search volume list", oninput: e => { S.volQ = e.target.value; render(); } });
+    const firstChk = h("input", { type: "checkbox", checked: S.volFirst ? "" : null, onchange: e => { S.volFirst = e.target.checked; render(); } });
     const minChk = h("input", { type: "checkbox", checked: S.volMin ? "" : null, onchange: e => { S.volMin = e.target.checked; render(); } });
     render();
     return h("div", null,
       h("div", { class: "search", style: "margin-bottom:8px" }, h("span", { class: "ico", "aria-hidden": "true" }, "⌕"), input),
       h("div", { style: "display:flex;gap:14px;align-items:center;flex-wrap:wrap;margin-bottom:8px" },
+        h("label", { class: "small" }, firstChk, " Only first-day spikes"),
         h("label", { class: "small" }, minChk, ` Only shares with Tk ${SPIKE_MIN_VAL} mn+ traded today`), count),
       box);
   }
@@ -348,7 +352,8 @@
     const sideBtn = (v, label) => h("button", { class: side === v ? "on" : "", onclick: () => { S.side = v; route(); } }, label);
     const title = `${side === "volume" ? `Volume spike: all ${list.length} shares` : `Top ${list.length} to ${side === "sell" ? "sell or avoid" : "buy"}`}${sector ? " in " + sector : ""}${phase ? " · " + phase.toLowerCase() : ""}${paidup ? " · " + paidup.toLowerCase() + " paid-up" : ""}`;
     const sub = side === "volume"
-      ? `Every share, biggest first, by today's turnover against its own average of the last 20 sessions (days with no trades, such as record dates, are left out). Shares with under Tk ${SPIKE_MIN_VAL} mn traded today are greyed: a jump from almost nothing can look huge. A sudden jump in volume often means something is going on: news, accumulation, or an operator move. It is not a buy signal on its own; check the tag and the share's page.`
+      ? `Every share, biggest first, by today's turnover against its own average of the previous 7 sessions (days with no trades, such as record dates, are left out). ` +
+        `"1st day" marks a fresh spike: 2×+ today while yesterday was under 2×, so the move is just starting; "Yesterday" shows yesterday's spike the same way. Shares with under Tk ${SPIKE_MIN_VAL} mn traded today are greyed: a jump from almost nothing can look huge. A sudden jump in volume often means something is going on: news, accumulation, or an operator move. It is not a buy signal on its own; check the tag and the share's page.`
       : side === "sell"
       ? `Sell = more likely to hit its stop than its take-profit while not cheap, or stretched 20%+ above its usual price level without upside odds. Worst first.`
       : `Buy = take-profit first beats stop first by 15+ points, the price is below its usual level, the share is not Turning down or falling hard, a falling share shows a turn-up sign, and in a gloomy or overheated market it is doing better than the market.`;

@@ -13,7 +13,7 @@ import pandas as pd
 
 from . import model as M
 
-COST_SIDE = 0.005
+COST_SIDE = 0.0   # commission is not counted
 
 
 def rebalance_dates(oos_index, m, days):

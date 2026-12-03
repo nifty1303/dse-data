@@ -296,7 +296,7 @@ def tag_reason(r, price, sell_by, basis, tbasis):
     rat = [f"Odds by {sell_by}: take-profit first {pt:.0%}, stop first {ps:.0%}, neither {max(0.0, 1 - pt - ps):.0%}.",
            f"Take-profit Tk {up:,.2f} (+{td:.1%}): " + tbasis + ".",
            f"Stop-loss Tk {dn:,.2f} (−{sd:.1%}): " + basis + ".",
-           f"Reward : risk is {rr:.1f} : 1; before costs you break even if the take-profit comes first in more than {be:.0%} "
+           f"Reward : risk is {rr:.1f} : 1; you break even if the take-profit comes first in more than {be:.0%} "
            f"of the decided trades, and this share's odds give {pt / max(pt + ps, 1e-9):.0%}."]
     return buy, sell, why, rat
 
@@ -429,9 +429,11 @@ def build(m, panel, ex, H, market_mood, out_dir, run_kind):
                 "tag_why": tag_why, "rule_buy": rule_buy, "rule_sell": rule_sell,
                 "tag_since": str(since), "tag_days": n_days, "plan": plan}
 
-    # Sudden volume: today's turnover against its average over the previous 20 sessions.
-    val_today = m.value.iloc[-1]
-    val_avg20 = m.value.iloc[-21:-1].mean()
+    # Sudden volume: today's turnover against its average over the previous 20 sessions,
+    # leaving out days with no trades (e.g. record dates, when the share doesn't trade).
+    val_today = m.value.iloc[-1].where(m.traded.iloc[-1])
+    prior = m.value.iloc[-21:-1]
+    val_avg20 = prior.where(m.traded.iloc[-21:-1] & (prior > 0)).mean()
     vspike = (val_today / val_avg20).where(val_avg20 > 0)
 
     stocks = []

@@ -9,7 +9,7 @@ The plan is a race: buy today, sell at the share's own take-profit (at least +5%
 nearest resistance; a resting sell order, so the day's high counts) or at its own stop-loss (from
 its supports and volatility, on a close), whichever comes first, or at the end of the month. For each share:
 - calibrated chances that the target comes first / the stop comes first / neither
-- expected trade result after ~1% round-trip costs
+- expected trade result (commission not counted)
 - tag from fixed levels: Buy when the lead (target-first minus stop-first chance) is +15 or
   more (+25 for junk shares), the price is below its 2-year average and the share is not
   Turning down, plus the falling-share and market-mood checks; Sell when the stop is more likely first while the price is at or
@@ -153,11 +153,11 @@ def main():
     deciles = edge_deciles(tables_all, lab, res, shares)
     for r in deciles:
         log(f"  group {r['group']:2d}: lead {r['edge']:+.2f}, target {r['target']:.0%}, stop {r['stop']:.0%}, net {r['net']:+.2%}")
-    log(f"top20 race trades {summary['top20_total']:+.1%} after costs vs market {summary['market_total']:+.1%}, "
+    log(f"top20 race trades {summary['top20_total']:+.1%} vs market {summary['market_total']:+.1%}, "
         f"all shares {summary['all_total']:+.1%} ({summary['periods']} months)")
     for r in tcheck:
         log(f"  {r['verdict']:8s} {r['share']:5.1%}: target first {r['target']:.0%}, stop first {r['stop']:.0%}, "
-            f"avg trade {r['gross']:+.2%} before costs, {r['net']:+.2%} after")
+            f"avg trade {r['gross']:+.2%} ")
 
     # ---- live scoring
     fwd_wide = ex["fwd"][key]

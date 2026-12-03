@@ -18,14 +18,29 @@ import numpy as np
 import pandas as pd
 
 
-AMOUNTS = {1: 40000, 2: 30000, 3: 30000}
+# Tk 1,00,000 a day, split across the top N picks by rank.
+SETS = {
+    "top3": {1: 40000, 2: 30000, 3: 30000},
+    "top5": {i: 20000 for i in range(1, 6)},
+    "top10": {i: 10000 for i in range(1, 11)},
+}
+AMOUNTS = SETS["top3"]
 BUFFER_DAYS = 15
 MIN_HOLD_DAYS = 3     # the earliest sale is 3 calendar days after buying
 
 
-def build(sig, m):
+def build_all(sig, m):
+    """Every set (top 3 / 5 / 10) in one table, with a 'set' column."""
+    return pd.concat([build(sig, m, a).assign(set=k) for k, a in SETS.items()], ignore_index=True)
+
+
+def summary_all(lots, m):
+    return {"asof": str(m.dates[-1]), "sets": {k: summary(lots[lots["set"] == k].drop(columns="set"), m, SETS[k]) for k in SETS}}
+
+
+def build(sig, m, amounts=AMOUNTS):
     """One row per lot bought: date, rank, share, shares, buy, best sell price/date, profit."""
-    sig = sig[sig["rank"].isin(AMOUNTS) & (sig["horizon"] == "short")]
+    sig = sig[sig["rank"].isin(amounts) & (sig["horizon"] == "short")]
     last = m.dates[-1]
     cutoff = (pd.Timestamp(last) - pd.Timedelta(days=BUFFER_DAYS)).strftime("%Y-%m-%d")
     rows = []
@@ -33,7 +48,7 @@ def build(sig, m):
         d, sym, sb = str(r.date), r.symbol, str(r.sell_by)
         if d not in m.dates or sym not in m.close.columns or not np.isfinite(r.price) or r.price <= 0:
             continue
-        amt = AMOUNTS[int(r.rank)]
+        amt = amounts[int(r.rank)]
         qty = int(amt // r.price)
         if qty == 0:
             continue
@@ -69,11 +84,11 @@ def _clean(v):
     return v
 
 
-def summary(lots, m):
+def summary(lots, m, amounts=AMOUNTS):
     """Site data: totals, one entry per buying day (newest first), and a profit curve."""
     last = str(m.dates[-1])
     if lots.empty:
-        return {"asof": last, "amounts": AMOUNTS, "days": [], "curve": {}, "totals": {}}
+        return {"asof": last, "amounts": amounts, "days": [], "curve": {}, "totals": {}}
     totals = {
         "days": int(lots["date"].nunique()), "lots": int(len(lots)), "buffer": BUFFER_DAYS,
         "closed_days": int(lots.loc[lots["status"] == "closed", "date"].nunique()),
@@ -110,4 +125,4 @@ def summary(lots, m):
         days.append({"date": d, "status": "closed" if (g["status"] == "closed").all() else "open", "invested": float(g["invested"].sum()), "profit": float(g["profit"].sum()),
                      "ret": float(g["profit"].sum() / g["invested"].sum()), "lots": lot_rows})
     days.sort(key=lambda x: x["date"], reverse=True)
-    return {"asof": last, "amounts": AMOUNTS, "totals": totals, "curve": curve, "days": days}
+    return {"asof": last, "amounts": amounts, "totals": totals, "curve": curve, "days": days}

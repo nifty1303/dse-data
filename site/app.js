@@ -284,8 +284,7 @@
     const by = side === "sell" ? "sscore" : "score";
     const pool = S.summary.stocks.filter(r => !NON_SHARE.has(r.sector) && (!sector || r.sector === sector) && (!phase || r.s.phase === phase)
       && (!paidup || r.paidup === paidup))
-    if (side === "volume") return pool.filter(r => r.vspike != null && r.val >= SPIKE_MIN_VAL)
-      .sort((a, b) => b.vspike - a.vspike).slice(0, 20);
+    if (side === "volume") return pool.sort((a, b) => (b.vspike ?? -1) - (a.vspike ?? -1));   // every share, biggest spike first
     pool.sort((a, b) => b.s[by] - a.s[by]);
     if (sector || phase || paidup) return pool.slice(0, 20);
     const out = [], count = {};
@@ -312,16 +311,34 @@
   }
   function spikeTable(list) {
     const mn = x => (x == null ? "–" : "Tk " + num(x, x < 10 ? 2 : 1) + " mn");
-    return h("div", { class: "tbl-wrap" }, h("table", null,
-      h("thead", null, h("tr", null, ["#", "Share", "Tag", "Close", "Change", "Turnover today", "20-day avg", "Spike", "Journey"]
-        .map((c, i) => h("th", { class: [3, 4, 5, 6, 7].includes(i) ? "r" : "" }, c)))),
-      h("tbody", null, list.map((r, i) => h("tr", { onclick: () => go(r.sym) },
-        h("td", null, String(i + 1)), h("td", null, h("b", null, r.sym), h("div", { class: "small muted" }, r.sector)),
-        h("td", null, badge(r.s.verdict)), h("td", { class: "r" }, num(r.close)),
-        h("td", { class: "r " + (r.chg >= 0 ? "up" : "down") }, spct(r.chg)),
-        h("td", { class: "r" }, mn(r.val)), h("td", { class: "r muted" }, mn(r.val20)),
-        h("td", { class: "r" }, h("b", null, num(r.vspike, 1) + "×")),
-        h("td", { class: "small" }, r.s.phase))))));
+    const box = h("div");
+    const count = h("span", { class: "small muted" });
+    const render = () => {
+      const q = (S.volQ || "").trim().toUpperCase();
+      const rows = list.filter(r => (!q || r.sym.includes(q)) && (!S.volMin || (r.val || 0) >= SPIKE_MIN_VAL));
+      count.textContent = `${rows.length} of ${list.length} shares`;
+      box.textContent = "";
+      box.appendChild(rows.length ? h("div", { class: "tbl-wrap" }, h("table", null,
+        h("thead", null, h("tr", null, ["#", "Share", "Tag", "Close", "Change", "Turnover today", "20-day avg", "Spike", "Journey"]
+          .map((c, i) => h("th", { class: [3, 4, 5, 6, 7].includes(i) ? "r" : "" }, c)))),
+        h("tbody", null, rows.map(r => h("tr", { onclick: () => go(r.sym), class: (r.val || 0) < SPIKE_MIN_VAL ? "thin" : "" },
+          h("td", null, String(list.indexOf(r) + 1)), h("td", null, h("b", null, r.sym), h("div", { class: "small muted" }, r.sector)),
+          h("td", null, badge(r.s.verdict)), h("td", { class: "r" }, num(r.close)),
+          h("td", { class: "r " + (r.chg >= 0 ? "up" : "down") }, spct(r.chg)),
+          h("td", { class: "r" }, r.val ? mn(r.val) : "no trades"), h("td", { class: "r muted" }, mn(r.val20)),
+          h("td", { class: "r" }, h("b", null, r.vspike == null ? "–" : num(r.vspike, 1) + "×")),
+          h("td", { class: "small" }, r.s.phase))))))
+        : h("div", { class: "empty" }, `No share matches “${q}”`));
+    };
+    const input = h("input", { type: "search", placeholder: "Search a share, e.g. BRACBANK", autocomplete: "off", value: S.volQ || "",
+      "aria-label": "Search volume list", oninput: e => { S.volQ = e.target.value; render(); } });
+    const minChk = h("input", { type: "checkbox", checked: S.volMin ? "" : null, onchange: e => { S.volMin = e.target.checked; render(); } });
+    render();
+    return h("div", null,
+      h("div", { class: "search", style: "margin-bottom:8px" }, h("span", { class: "ico", "aria-hidden": "true" }, "⌕"), input),
+      h("div", { style: "display:flex;gap:14px;align-items:center;flex-wrap:wrap;margin-bottom:8px" },
+        h("label", { class: "small" }, minChk, ` Only shares with Tk ${SPIKE_MIN_VAL} mn+ traded today`), count),
+      box);
   }
   function viewTop() {
     const s = S.summary, hz = HZ(), side = S.side, sector = S.sector, phase = S.phase || "", paidup = S.paidup || "";
@@ -329,9 +346,9 @@
     const phases = Object.keys(hz.phases || {}).sort((a, b) => hz.phases[b] - hz.phases[a]);
     const sectors = [...new Set(s.stocks.map(r => r.sector))].filter(x => !NON_SHARE.has(x)).sort();
     const sideBtn = (v, label) => h("button", { class: side === v ? "on" : "", onclick: () => { S.side = v; route(); } }, label);
-    const title = `${side === "volume" ? `Top ${list.length} volume spikes` : `Top ${list.length} to ${side === "sell" ? "sell or avoid" : "buy"}`}${sector ? " in " + sector : ""}${phase ? " · " + phase.toLowerCase() : ""}${paidup ? " · " + paidup.toLowerCase() + " paid-up" : ""}`;
+    const title = `${side === "volume" ? `Volume spike: all ${list.length} shares` : `Top ${list.length} to ${side === "sell" ? "sell or avoid" : "buy"}`}${sector ? " in " + sector : ""}${phase ? " · " + phase.toLowerCase() : ""}${paidup ? " · " + paidup.toLowerCase() + " paid-up" : ""}`;
     const sub = side === "volume"
-      ? `Shares whose turnover today is the most above their own average of the last 20 sessions (only shares with Tk ${SPIKE_MIN_VAL} mn+ traded today). A sudden jump in volume often means something is going on: news, accumulation, or an operator move. It is not a buy signal on its own; check the tag and the share's page.`
+      ? `Every share, biggest first, by today's turnover against its own average of the last 20 sessions (days with no trades, such as record dates, are left out). Shares with under Tk ${SPIKE_MIN_VAL} mn traded today are greyed: a jump from almost nothing can look huge. A sudden jump in volume often means something is going on: news, accumulation, or an operator move. It is not a buy signal on its own; check the tag and the share's page.`
       : side === "sell"
       ? `Sell = more likely to hit its stop than its take-profit while not cheap, or stretched 20%+ above its usual price level without upside odds. Worst first.`
       : `Buy = take-profit first beats stop first by 15+ points, the price is below its usual level, the share is not Turning down or falling hard, a falling share shows a turn-up sign, and in a gloomy or overheated market it is doing better than the market.`;
@@ -616,18 +633,43 @@
   }
 
   // ---------- Top-3 portfolio: what if the top 3 picks were bought every day and sold at the month's best price
-  async function viewPortfolio() {
+  const PSETS = [["top3", "Top 3", "--s1"], ["top5", "Top 5", "--s2"], ["top10", "Top 10", "--s3"]];
+  async function viewPortfolio(arg) {
     if (!S.port) {
       const res = await fetch("data/portfolio.json", { cache: "no-cache" });
-      if (!res.ok) return h("div", { class: "note" }, "The Top-3 portfolio isn't available yet. It appears after the next site update.");
+      if (!res.ok) return h("div", { class: "note" }, "The portfolio isn't available yet. It appears after the next site update.");
       S.port = await res.json();
     }
-    const P = S.port, T = P.totals;
-    if (!P.days.length) return h("div", { class: "note" }, "No saved picks yet.");
+    if (!S.port.sets) return h("div", { class: "note" }, "The portfolio is being rebuilt. Please refresh in a few minutes.");
+    const key = PSETS.some(x => x[0] === arg) ? arg : (S.pset || "top3");
+    S.pset = key;
+    const [, label, colorVar] = PSETS.find(x => x[0] === key);
+    const n = +key.slice(3);
+    const P = S.port.sets[key], T = P.totals;
     const bdt = x => (x == null ? "–" : "Tk " + Math.round(x).toLocaleString("en-IN"));
     const sbdt = x => (x == null ? "–" : (x > 0 ? "+" : x < 0 ? "−" : "") + "Tk " + Math.abs(Math.round(x)).toLocaleString("en-IN"));
     const cls = x => (x == null ? "" : x >= 0 ? "up" : "down");
-    const amts = Object.values(P.amounts).map(a => bdt(a)).join(" / ");
+    const segBtns = h("div", { class: "pseg", role: "tablist", "aria-label": "Portfolio size" },
+      PSETS.map(([k, l, c]) => h("a", { href: "#portfolio/" + k, role: "tab", "aria-selected": String(k === key), class: k === key ? "on" : "",
+        style: `--pc:var(${c})` }, l)));
+    const compare = h("div", { class: "tbl-wrap" }, h("table", null,
+      h("thead", null, h("tr", null, ["Portfolio", "Split of Tk 1,00,000", "Lots", "Profit", "Return", "In profit", "Cash needed", "Return on cash"]
+        .map((c, i) => h("th", { class: i > 1 ? "r" : "" }, c)))),
+      h("tbody", null, PSETS.map(([k, l, c]) => {
+        const t = S.port.sets[k].totals, am = Object.values(S.port.sets[k].amounts);
+        const split = new Set(am).size === 1 ? `${bdt(am[0])} each` : am.map(a => Math.round(a / 1000) + "k").join(" / ");
+        return h("tr", { class: k === key ? "pcur" : "", style: `--pc:var(${c})`, onclick: () => { location.hash = "#portfolio/" + k; } },
+          h("td", null, h("span", { class: "pdot" }), h("b", null, l)), h("td", { class: "small" }, split),
+          h("td", { class: "r" }, String(t.lots || 0)), h("td", { class: "r " + cls(t.profit) }, sbdt(t.profit)),
+          h("td", { class: "r " + cls(t.ret) }, spct(t.ret, 1)), h("td", { class: "r" }, t.lots ? `${t.wins} of ${t.lots}` : "–"),
+          h("td", { class: "r" }, bdt(t.peak_cash)), h("td", { class: "r " + cls(t.peak_ret) }, spct(t.peak_ret, 1)));
+      }))));
+    const head = [h("h1", null, "Portfolio"),
+      h("p", { class: "sub" }, "What if you bought the site's top picks every day and sold each one at its best price within the next month? Pick a portfolio size:"),
+      segBtns];
+    if (!P.days.length) return h("div", { class: "pview", style: `--pc:var(${colorVar})` }, head, h("div", { class: "note" }, "No saved picks yet."));
+    const am = Object.values(P.amounts);
+    const amts = new Set(am).size === 1 ? `${bdt(am[0])} for each of the top ${n}` : `${am.map(a => bdt(a)).join(" / ")} for picks ${am.map((_, i) => "#" + (i + 1)).join(" / ")}`;
     const chart = h("div");
     const lotRow = r => h("tr", { onclick: () => go(r.symbol) },
       h("td", null, "#" + r.rank), h("td", null, h("b", null, r.symbol), " ", badge(r.verdict)),
@@ -648,17 +690,15 @@
         h("tbody", null, d.lots.map(lotRow)))),
       d.status === "open" ? h("p", { class: "small muted", style: "margin:6px 0 0" },
         `Its month isn't over yet (runs to ${Charts.fmtDate(d.lots[0].sell_by)}), so each lot uses the best price from day 3 to day ${T.buffer}.`) : null);
-    const out = h("div", null,
-      h("h1", null, "Top-3 portfolio"),
-      h("p", { class: "sub" }, `What if you bought the top 3 picks every day and sold each one at its best price within the next month? ` +
-        `Each session, Tk 1,00,000 goes in: ${amts} for picks #1 / #2 / #3, whole shares at that day's close. ` +
+    const out = h("div", { class: "pview", style: `--pc:var(${colorVar})` }, ...head,
+      h("p", { class: "sub", style: "margin-top:12px" }, `${label}: each session, Tk 1,00,000 goes in: ${amts}, whole shares at that day's close. ` +
         `Each lot is sold at the highest day's high from 3 days after buying (a share can't be sold sooner) to its sell-by date (one month). Commission is not counted. ` +
-        `Days whose month is over use the best price of that month (${T.closed_days} days, final). Days whose month isn't over yet but are at least ${T.buffer} days old use the best price of their first ${T.buffer} days (${T.open_days} days). ` +
+        `Days whose month is over use the best price of that month (${T.closed_days} days, final). Days whose month isn't over yet but are at least ${T.buffer} days old use the best price from day 3 to day ${T.buffer} (${T.open_days} days). ` +
         `Shown: ${Charts.fmtDate(T.first)} to ${Charts.fmtDate(T.last)}.`),
       h("div", { class: "note" }, h("b", null, "Best case, in hindsight. "),
         "Nobody knows the month's top in advance, so this is the most these picks could have made, not what you would really get. " +
         "The Live record page shows the same picks traded with their take-profit and stop."),
-      h("div", { class: "grid tiles", style: "margin-top:12px" },
+      h("div", { class: "grid tiles ptiles", style: "margin-top:12px" },
         tile("Total bought", bdt(T.invested), `${T.days} days · ${T.lots} lots`),
         tile("Total sold for", bdt(T.proceeds), `held ${num(T.avg_days, 1)} days on average`),
         tile("Profit", sbdt(T.profit), `${spct(T.ret, 1)} on money bought · ${T.wins} of ${T.lots} lots in profit`, cls(T.profit)),
@@ -666,21 +706,29 @@
         tile(`Open days (${T.buffer}-day best)`, sbdt(T.open_profit), `${T.open_days} days`, cls(T.open_profit)),
         tile("Cash needed", bdt(T.peak_cash), "most money in at once, re-using sale proceeds"),
         tile("Return on cash needed", spct(T.peak_ret, 1), "profit ÷ cash needed", cls(T.peak_ret))),
+      h("h2", null, "Top 3 vs Top 5 vs Top 10"),
+      compare,
       h("h2", null, "Profit over time"),
-      h("p", { class: "sub" }, "Profit by each date, each lot counted on the day of its best price (for open days, the best of their first 15 days)."),
+      h("p", { class: "sub" }, "Profit by each date, each lot counted on the day of its best price (for open days, the best from day 3 to day 15). All three portfolios, the selected one in bold."),
       chart,
       h("h2", null, "Day by day"),
-      h("p", { class: "sub" }, `Newest first. Open a day to see its three lots; click a lot for the share's page. A new day is added once it is ${T.buffer} days old.`),
+      h("p", { class: "sub" }, `Newest first. Open a day to see its ${n} lots; click a lot for the share's page. A new day is added once it is ${T.buffer} days old.`),
       P.days.map((d, i) => dayCard(d, i === 0)),
       h("p", { class: "small muted", style: "margin-top:6px" }, "Prices are corrected for bonus shares and dividends. The full lot-by-lot record is in data/portfolio.csv in the repository."));
     requestAnimationFrame(() => {
-      const c = P.curve;
+      const c = P.curve, pos = Object.fromEntries(c.dates.map((d, i) => [d, i]));
+      const align = k => {                       // other sets on this set's dates
+        const o = S.port.sets[k].curve, v = new Array(c.dates.length).fill(null);
+        let last = null;
+        const m = Object.fromEntries((o.dates || []).map((d, i) => [d, o.realized[i]]));
+        c.dates.forEach((d, i) => { if (m[d] != null) last = m[d]; v[i] = last; });
+        return v;
+      };
       Charts.line(chart, {
-        dates: c.dates, height: 260, label: "Top-3 portfolio profit", endLabels: true, zero: true,
+        dates: c.dates, height: 260, label: "Portfolio profit", endLabels: true, zero: true,
         yFormat: v => (Math.abs(v) >= 1000 ? Math.round(v / 1000) + "k" : Math.round(v)),
-        series: [
-          { name: "Profit", values: c.realized, color: css("--s3") },
-        ].map(v => ({ ...v, fmt: n => sbdt(n) })),
+        series: PSETS.map(([k, l, cv]) => ({ name: l, values: k === key ? c.realized : align(k), color: css(cv), width: k === key ? 3 : 1.5,
+          dash: k === key ? null : "4 3", fmt: v => sbdt(v) })),
       });
     });
     return out;
@@ -1007,7 +1055,7 @@
   }
 
   // ---------- routing
-  const TABS = [["top", "Top picks"], ["mine", "My stocks"], ["all", "All shares"], ["sectors", "Sectors"], ["track", "Track record"], ["live", "Live record"], ["portfolio", "Top-3 portfolio"], ["how", "How it works"]];
+  const TABS = [["top", "Top picks"], ["mine", "My stocks"], ["all", "All shares"], ["sectors", "Sectors"], ["track", "Track record"], ["live", "Live record"], ["portfolio", "Portfolio"], ["how", "How it works"]];
   async function route() {
     const hash = decodeURIComponent(location.hash.slice(1)) || "top";
     const [view, arg] = hash.split("/");
@@ -1020,7 +1068,7 @@
       else if (view === "all") node = viewAll();
       else if (view === "track") node = viewTrack();
       else if (view === "live") node = await viewLive();
-      else if (view === "portfolio") node = await viewPortfolio();
+      else if (view === "portfolio") node = await viewPortfolio(arg);
       else if (view === "how") node = viewHow();
       else node = viewTop();
     } catch (e) {
@@ -1049,7 +1097,7 @@
       setTheme(cur === "auto" ? "light" : cur === "light" ? "dark" : "auto"); route();
     });
     const nav = document.querySelector("nav.tabs");
-    TABS.forEach(([v, label]) => nav.appendChild(h("a", { href: "#" + v, "data-v": v }, label)));
+    TABS.forEach(([v, label]) => nav.appendChild(h("a", { href: "#" + v, "data-v": v, class: v === "portfolio" ? "nav-port" : null }, label)));
     try {
       const [s, t] = await Promise.all([
         fetch("data/summary.json", { cache: "no-cache" }).then(r => r.json()),

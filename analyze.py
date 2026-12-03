@@ -194,10 +194,10 @@ def main():
     sc.to_csv(SCORECARD_CSV, index=False)
     report._dump(scorecard.summary(sc, tcheck, today), f"{args.out}/scorecard.json")
     log(f"live record: {(sc['status'] == 'closed').sum()} calls closed, {(sc['status'] == 'open').sum()} open")
-    lots = portfolio.build(sig, m)
+    lots = portfolio.build_all(sig, m)
     lots.to_csv(PORTFOLIO_CSV, index=False)
-    report._dump(portfolio.summary(lots, m), f"{args.out}/portfolio.json")
-    log(f"top-3 portfolio: {len(lots)} lots over {lots['date'].nunique() if len(lots) else 0} days")
+    report._dump(portfolio.summary_all(lots, m), f"{args.out}/portfolio.json")
+    log(f"top-N portfolios: {len(lots)} lots")
     t = tables[key]
     print(t.sort_values("rank_score", ascending=False).head(8)[["hit", "stop_p", "stop_dist", "value", "phase", "verdict", "conf"]].round(3).to_string())
     print(t["verdict"].value_counts().to_string())

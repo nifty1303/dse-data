@@ -7,7 +7,6 @@ DSE data updater, run by GitHub Actions.
     python update.py fix 2026-09-29        # replace one day
     python update.py fix 2026-09-01 2026-09-10   # replace a range
     python update.py fundamentals          # refresh all company pages
-    python update.py backfill 2019-01-01 2024-09-29   # older history into data/prices_old.csv
 """
 
 import os, re, sys, time
@@ -21,10 +20,6 @@ from bs4 import BeautifulSoup
 # ------------------------------------------------------------ settings
 DATA_DIR = "data"
 PRICES_CSV = f"{DATA_DIR}/prices.csv"
-# Older history, kept apart so the daily model's data stays the same size. Used for
-# seasonality (each share's habits by calendar month).
-OLD_PRICES_CSV = f"{DATA_DIR}/prices_old.csv"
-OLD_COLS = ["date", "symbol", "open", "high", "low", "close", "value", "volume"]
 FUNDAMENTALS_CSV = f"{DATA_DIR}/fundamentals.csv"
 LOOKBACK_DAYS = 5
 MARKET_CLOSE_TIME = "14:30"   # Dhaka time; after this, today's prices may be published
@@ -153,29 +148,6 @@ def fix(start, end=None):
     print(f"Replaced {start} to {end} with {len(new):,} rows")
 
 
-def backfill(start, end):
-    """Download older day-end prices month by month into OLD_PRICES_CSV (only days before prices.csv starts)."""
-    prices = load_csv(PRICES_CSV, PRICE_COLS)
-    first = prices["date"].min() if len(prices) else "9999-12-31"
-    old = load_csv(OLD_PRICES_CSV, OLD_COLS)
-    got, months = [], pd.date_range(pd.Timestamp(start).replace(day=1), pd.Timestamp(end), freq="MS")
-    for ms in months:
-        a = max(ms, pd.Timestamp(start)).date().isoformat()
-        b = min(ms + pd.offsets.MonthEnd(0), pd.Timestamp(end)).date().isoformat()
-        new = fetch_prices(a, b)
-        new = new[new["date"] < first]
-        print(f"  {a} to {b}: {len(new):,} rows, {new['date'].nunique() if len(new) else 0} days", flush=True)
-        if len(new):
-            got.append(new[OLD_COLS])
-        time.sleep(PAUSE_SECONDS)
-    if not got:
-        sys.exit("ERROR: DSE returned no older price data; nothing changed.")
-    old = (pd.concat([old] + got).drop_duplicates(["date", "symbol"], keep="last")
-             .sort_values(["date", "symbol"], ascending=[False, True]).reset_index(drop=True))
-    old.to_csv(OLD_PRICES_CSV, index=False)
-    print(f"Saved {len(old):,} rows, {old['date'].nunique()} days ({old['date'].min()} to {old['date'].max()}) to {OLD_PRICES_CSV}")
-
-
 # ------------------------------------------------------------ fundamentals
 LABELS = {
     "paid-up capital": "paid_up_capital_mn",
@@ -265,8 +237,6 @@ if __name__ == "__main__":
         daily(int(args[0]) if args else LOOKBACK_DAYS)
     elif cmd == "fix" and args:
         fix(*args[:2])
-    elif cmd == "backfill" and args:
-        backfill(args[0], args[1] if len(args) > 1 else "2024-09-29")
     elif cmd == "fundamentals":
         fundamentals()
     else:

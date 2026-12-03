@@ -18,7 +18,8 @@ Dhaka Stock Exchange data, plus a daily scoring site built from it.
 - `data/scorecard.csv`: every call in `signals.csv` scored by what really happened (take-profit / stop / sold at sell-by, exit date, days held, result), or still open. Shown on the site's **Live record** page.
 - `data/portfolio.csv`: the **Portfolio** what-if, one row per lot (column `set`: top3 / top5 / top10): every saved day Tk 1,00,000 buys the top picks (Top 3: 40,000 / 30,000 / 30,000; Top 5: 20,000 each; Top 10: 10,000 each; whole shares at that day's close), each sold at the best day's high from 3 days after buying to one month later (hindsight best case). Days whose month isn't over yet but are 15+ days old are marked open and use the best day's high of their first 15 days. Shown on the site's **Portfolio** page.
 - `data/spike_study.csv`: the **First-spike study**: each day since the first signal, the 10 biggest first-day volume spikes (turnover 2×+ its previous 7-session average while the day before wasn't; Tk 1 mn+ traded), bought at the next session's open and sold at the best day's high from day 3 to one month (day 3 to 15 if the month isn't over), split by the share's tag that day. Shown under **Top picks → Volume spike → First-spike study**.
-- `data/prices_old.csv`: older day-end prices (from 2019, before `prices.csv` starts), filled once with `python update.py backfill 2019-01-01 2024-09-29` (or Actions → Daily prices → mode backfill). Used only for seasonality.
+- **Odds rank** (Top picks → 🎯 Odds rank, and the Portfolio page's ranking switch): a second daily ranking by the model's take-profit-first chance among shares trading Tk 1 mn+ a day (20-session average), without the Buy tag's extra rules. On 222 unseen days (Nov 2025 – Nov 2026), Top 3 / 5 / 10 by this ranking averaged about +13–14% at the best price and +5% held to the end, against +10–12% and +2–3% for the tag ranking. The tag-based Top picks are unchanged.
+- **Seasonality** tab (`analysis/seasonal.py`): each share's return over the coming month in earlier years and month-by-month averages. DSE's archive only goes back to Sep 2024, so at most 2 earlier years; with that little history, adding it to the odds rank made results worse, so it is shown on its own and not used in any ranking yet.
 - `update.py`: the downloader
 - `analyze.py` + `analysis/`: the scoring pipeline
   - `prep.py`: loads the data and corrects bonus-share / dividend price drops
@@ -30,6 +31,8 @@ Dhaka Stock Exchange data, plus a daily scoring site built from it.
   - `scorecard.py`: the live record (scores every saved call with the backtest's rules)
   - `portfolio.py`: the Top 3 / 5 / 10 portfolio what-if
   - `spikes.py`: the first-spike study
+  - `odds.py`: the odds rank
+  - `seasonal.py`: seasonal habits
 - `site/`: the website (plain HTML/JS). `analyze.py` writes its data into `site/data/`.
 
 Run locally: `pip install -r requirements.txt && python analyze.py`, then `python -m http.server -d site` and open http://localhost:8000.

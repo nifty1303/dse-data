@@ -887,6 +887,9 @@
       h("h1", null, "Seasonality"),
       h("p", { class: "sub" }, `Many DSE shares repeat a yearly habit: the same months up, the same months down. For each share, the return over the coming month (from today to a month from now) in every earlier year, ` +
         `from ${Charts.fmtDate(Z.first)}. "vs market" takes out what the whole market did in those weeks. A habit needs at least ${mn} years. The grid shows each calendar month's average (green up, red down; this month outlined; hover a cell for details).`),
+      h("div", { class: "note", style: "margin-bottom:12px" }, h("b", null, "Only 2 earlier years so far. "),
+        `DSE's archive starts in Sep 2024, so each share has at most ${mn} past years for any month, and two years can line up by luck. ` +
+        "In testing on 2025–26, adding this habit to the odds rank made its picks worse, so it isn't used in any ranking yet. Use it as a second opinion; it gets more reliable every year."),
       h("div", { class: "vswitch" }, modeBtn("mix", "📅🎯 Seasonal + odds (best to buy now)", "vb-season"), modeBtn("habit", "📅 Strongest seasonal habit", "vb-season2")),
       h("p", { class: "small muted", style: "margin:-6px 0 8px" }, mode === "mix"
         ? "Ranked by the seasonal habit for the coming month and the model's chance of reaching the take-profit first, equally weighted."

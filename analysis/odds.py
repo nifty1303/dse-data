@@ -5,14 +5,16 @@ Shares are ranked by the model's chance that the take-profit comes before the st
 (the same odds the site shows), among shares that trade at least Tk 1 mn a day on average
 over the last 20 sessions, with a tilt toward shares whose seasonal habit favours the coming
 month (see seasonal.py). On unseen days in 2025-26 this beat the tag-based ranking for the
-top 3 / 5 / 10 (see README).
+top 3 / 5 / 10. The seasonal tilt is off (SEAS_WEIGHT = 0): with only one or two earlier years
+per share, adding it made the top 3 / 5 / 10 worse at every weight tried. Revisit once there
+are 3+ years of history.
 """
 
 import numpy as np
 import pandas as pd
 
 MIN_TURNOVER = 1.0     # Tk mn a day, 20-session average
-SEAS_WEIGHT = 0.0      # weight of the seasonal rank next to the take-profit chance rank
+SEAS_WEIGHT = 0.0      # weight of the seasonal rank next to the take-profit chance rank (off: see above)
 
 
 def turnover20(m):

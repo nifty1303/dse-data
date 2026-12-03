@@ -1,7 +1,7 @@
 """
 Seasonality: each share's yearly habits.
 
-Uses data/prices_old.csv (older history, if present) plus data/prices.csv, corrected for
+Uses data/prices.csv (plus data/prices_old.csv if older history is ever added), corrected for
 bonus / dividend drops the same way as prep.py.
 
 - window(d): for a day d, the share's return over the same one-month window (d -> d + 1 month)
@@ -21,7 +21,7 @@ from . import prep
 
 OLD_PRICES_CSV = "data/prices_old.csv"
 MAX_YEARS = 8
-MIN_YEARS = 3          # fewer years than this is not a habit
+MIN_YEARS = 2          # DSE's archive only reaches back to Sep 2024, so 2 earlier years is the most there is for now
 
 
 def load_close():

@@ -359,3 +359,4 @@ nav.tabs a.nav-port.on { background: var(--s1); color: #fff; }
 .pview tr.pcur td { background: color-mix(in srgb, var(--pc) 12%, transparent); }
 .pview .pdot { display: inline-block; width: 10px; height: 10px; border-radius: 50%; background: var(--pc); margin-right: 6px; }
 tr.thin td { opacity: .55; }
+.vfirst { display: inline-block; margin-top: 2px; font-size: 10px; font-weight: 700; padding: 1px 6px; border-radius: 99px; background: var(--s2); color: #fff; white-space: nowrap; }

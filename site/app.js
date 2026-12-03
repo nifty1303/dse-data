@@ -647,12 +647,12 @@
           .map((c, i) => h("th", { class: [2, 3, 4, 6, 7, 8, 9, 10].includes(i) ? "r" : "" }, c)))),
         h("tbody", null, d.lots.map(lotRow)))),
       d.status === "open" ? h("p", { class: "small muted", style: "margin:6px 0 0" },
-        `Its month isn't over yet (runs to ${Charts.fmtDate(d.lots[0].sell_by)}), so each lot uses the best price of its first ${T.buffer} days.`) : null);
+        `Its month isn't over yet (runs to ${Charts.fmtDate(d.lots[0].sell_by)}), so each lot uses the best price from day 3 to day ${T.buffer}.`) : null);
     const out = h("div", null,
       h("h1", null, "Top-3 portfolio"),
       h("p", { class: "sub" }, `What if you bought the top 3 picks every day and sold each one at its best price within the next month? ` +
         `Each session, Tk 1,00,000 goes in: ${amts} for picks #1 / #2 / #3, whole shares at that day's close. ` +
-        `Each lot is sold at the highest day's high from the next session to its sell-by date (one month). Commission is not counted. ` +
+        `Each lot is sold at the highest day's high from 3 days after buying (a share can't be sold sooner) to its sell-by date (one month). Commission is not counted. ` +
         `Days whose month is over use the best price of that month (${T.closed_days} days, final). Days whose month isn't over yet but are at least ${T.buffer} days old use the best price of their first ${T.buffer} days (${T.open_days} days). ` +
         `Shown: ${Charts.fmtDate(T.first)} to ${Charts.fmtDate(T.last)}.`),
       h("div", { class: "note" }, h("b", null, "Best case, in hindsight. "),
@@ -660,7 +660,7 @@
         "The Live record page shows the same picks traded with their take-profit and stop."),
       h("div", { class: "grid tiles", style: "margin-top:12px" },
         tile("Total bought", bdt(T.invested), `${T.days} days · ${T.lots} lots`),
-        tile("Total sold for", bdt(T.proceeds), `held ${num(T.avg_days, 1)} sessions on average`),
+        tile("Total sold for", bdt(T.proceeds), `held ${num(T.avg_days, 1)} days on average`),
         tile("Profit", sbdt(T.profit), `${spct(T.ret, 1)} on money bought · ${T.wins} of ${T.lots} lots in profit`, cls(T.profit)),
         tile("Finished days (1 month)", sbdt(T.closed_profit), `${T.closed_days} days, final`, cls(T.closed_profit)),
         tile(`Open days (${T.buffer}-day best)`, sbdt(T.open_profit), `${T.open_days} days`, cls(T.open_profit)),

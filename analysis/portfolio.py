@@ -4,8 +4,8 @@ at the best price of the following month?
 
 Every saved day in data/signals.csv: Tk 1,00,000 goes into ranks 1, 2 and 3
 (Tk 40,000 / 30,000 / 30,000), whole shares only, at that day's close. Each lot is sold at
-the highest day's high from the next session up to its sell-by date (one month), the
-best price you could have got. This is a hindsight best case, not a plan you can follow:
+the highest day's high from MIN_HOLD_DAYS calendar days after buying (a share can't be sold
+sooner) up to its sell-by date (one month), the best price you could have got. This is a hindsight best case, not a plan you can follow:
 nobody knows the top in advance. Commission is not counted.
 
 Prices are the bonus / dividend corrected series, so a record-date drop is not counted
@@ -20,6 +20,7 @@ import pandas as pd
 
 AMOUNTS = {1: 40000, 2: 30000, 3: 30000}
 BUFFER_DAYS = 15
+MIN_HOLD_DAYS = 3     # the earliest sale is 3 calendar days after buying
 
 
 def build(sig, m):
@@ -42,7 +43,8 @@ def build(sig, m):
             continue
         done = str(last) >= sb
         end = sb if done else (pd.Timestamp(d) + pd.Timedelta(days=BUFFER_DAYS)).strftime("%Y-%m-%d")
-        fut = m.dates[(m.dates > d) & (m.dates <= end)]   # 1-month window, or the first 15 days if the month isn't over
+        start = (pd.Timestamp(d) + pd.Timedelta(days=MIN_HOLD_DAYS)).strftime("%Y-%m-%d")
+        fut = m.dates[(m.dates >= start) & (m.dates <= end)]   # day 3 to 1 month, or day 3 to 15 if the month isn't over
         hi = (m.high.loc[fut, sym] / base).dropna()
         row = {"date": d, "rank": int(r.rank), "symbol": sym, "verdict": r.verdict, "amount": amt, "qty": qty,
                "buy_price": round(float(r.price), 2), "invested": round(cost_in, 2), "sell_by": sb,
@@ -53,7 +55,7 @@ def build(sig, m):
         bdate = str(hi.idxmax())
         sell = r.price * best
         gross = qty * sell
-        row.update({"best_date": bdate, "sell_price": round(sell, 2), "days_held": int(list(fut).index(bdate) + 1),
+        row.update({"best_date": bdate, "sell_price": round(sell, 2), "days_held": int((pd.Timestamp(bdate) - pd.Timestamp(d)).days),   # calendar days
                     "proceeds": round(gross, 2), "profit": round(gross - cost_in, 2), "ret": round(gross / cost_in - 1, 4)})
         rows.append(row)
     return pd.DataFrame(rows)

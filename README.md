@@ -16,7 +16,7 @@ Dhaka Stock Exchange data, plus a daily scoring site built from it.
 - `data/fundamentals.csv`: weekly company snapshots
 - `data/signals.csv`: each day's 1-month plan for every share: chance of reaching +5% before −5% (and the reverse), expected result, journey phase, tag (Buy / Neutral / Sell), confidence and rank. It's a forward record the model can never revise. From 5 Oct 2026 each row also keeps the plan as shown that day (price, take-profit, stop, sell-by); earlier rows were filled in from the same rules.
 - `data/scorecard.csv`: every call in `signals.csv` scored by what really happened (take-profit / stop / sold at sell-by, exit date, days held, result), or still open. Shown on the site's **Live record** page.
-- `data/portfolio.csv`: the **Top-3 portfolio** what-if, one row per lot: every saved day Tk 1,00,000 buys ranks 1–3 (Tk 40,000 / 30,000 / 30,000, whole shares, at that day's close), each sold at the best day's high of the next month (hindsight best case). Days whose month isn't over yet but are 15+ days old are marked open and use the best day's high of their first 15 days. Shown on the site's **Top-3 portfolio** page.
+- `data/portfolio.csv`: the **Top-3 portfolio** what-if, one row per lot: every saved day Tk 1,00,000 buys ranks 1–3 (Tk 40,000 / 30,000 / 30,000, whole shares, at that day's close), each sold at the best day's high from 3 days after buying to one month later (hindsight best case). Days whose month isn't over yet but are 15+ days old are marked open and use the best day's high of their first 15 days. Shown on the site's **Top-3 portfolio** page.
 - `update.py`: the downloader
 - `analyze.py` + `analysis/`: the scoring pipeline
   - `prep.py`: loads the data and corrects bonus-share / dividend price drops

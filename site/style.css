@@ -343,3 +343,19 @@ td.adv-good { color: var(--buy-ink); } td.adv-bad { color: var(--sell-ink); font
 .pday > summary .pd-syms { flex: 1 1 200px; }
 .pday > summary .pd-pl { font-weight: 700; margin-left: auto; }
 .pday[open] > summary { margin-bottom: 8px; }
+
+/* Portfolio: its own highlighted tab, Top 3 / 5 / 10 segments, accents in the selected colour (--pc) */
+nav.tabs a.nav-port { color: var(--s1); font-weight: 600; border: 1.5px solid var(--s1); }
+nav.tabs a.nav-port:hover { background: color-mix(in srgb, var(--s1) 12%, transparent); }
+nav.tabs a.nav-port.on { background: var(--s1); color: #fff; }
+.pseg { display: inline-flex; flex-wrap: wrap; gap: 8px; margin: 4px 0 6px; }
+.pseg a { --pc: var(--s1); padding: 9px 20px; border-radius: 99px; font-weight: 700; font-size: 15px; color: var(--pc);
+  border: 2px solid var(--pc); background: color-mix(in srgb, var(--pc) 8%, transparent); transition: background .15s, color .15s; }
+.pseg a:hover { text-decoration: none; background: color-mix(in srgb, var(--pc) 18%, transparent); }
+.pseg a.on { background: var(--pc); color: #fff; box-shadow: 0 2px 8px color-mix(in srgb, var(--pc) 40%, transparent); }
+.pview h1 { border-left: 5px solid var(--pc); padding-left: 10px; }
+.pview .ptiles .tile { border-top: 3px solid var(--pc); }
+.pview .pday { border-left: 4px solid var(--pc); }
+.pview tr.pcur td { background: color-mix(in srgb, var(--pc) 12%, transparent); }
+.pview .pdot { display: inline-block; width: 10px; height: 10px; border-radius: 50%; background: var(--pc); margin-right: 6px; }
+tr.thin td { opacity: .55; }

@@ -108,7 +108,28 @@
       h("div", { class: "oddrow" },
         h("div", null, h("b", { class: "up" }, pct(o.hit)), h("span", null, ` reach take-profit Tk ${num(p.take_profit)} (${spct(p.reward_pct)}) by ${SELLBY()}`)),
         h("div", null, h("b", { class: "down" }, pct(o.stop_p)), h("span", null, ` hit stop first (Tk ${num(p.stop)}, ${spct(-p.risk_pct)})`))),
-      r ? devText(r) : null);
+      r ? devText(r) : null, r ? srText(r) : null);
+  }
+  // Next resistance (how far) and the latest volume-backed breakout (today / holding / how long ago), on the pick card
+  function srText(r) {
+    const b = r.brk, z = r.res, l = b && b.last;
+    if (!b && !z) return null;
+    const res = !z ? h("span", null, "Next resistance: ", h("b", { class: "up" }, "none within +30%"), " (clear air)")
+      : h("span", null, "Next resistance ", h("b", null, `Tk ${num(z.lo)}–${num(z.hi)}`), ", ",
+          h("b", { class: z.near ? "down" : "" }, `${spct(z.dist)} away`),
+          ` · ${z.touches} touch${z.touches === 1 ? "" : "es"}${z.touches >= 3 ? " (strong)" : ""}`,
+          r.s && r.s.target_dist != null && z.dist < r.s.target_dist - 0.005 ? h("span", { class: "down" }, " · before the take-profit") : null);
+    let brk;
+    if (b && b.state === "today") brk = h("span", null, h("b", { class: "up" }, "Breakout today"), ` on ${num(b.valx, 1)}× turnover`);
+    else if (b && b.state === "recent") brk = h("span", null, h("b", { class: "up" }, `Broke out ${l ? l.days + " session" + (l.days === 1 ? "" : "s") + " ago" : "recently"}`),
+      `${l && l.date ? " (" + l.date + ")" : ""}, holding above Tk ${num(b.level)}`);
+    else if (l) brk = h("span", null, "Last breakout ", h("b", null, `${l.days} sessions ago`), `${l.date ? " (" + l.date + ")" : ""}`,
+      l.level != null ? ` above Tk ${num(l.level)}, now ${spct(r.close / l.level - 1)} vs that level` : "");
+    else brk = h("span", { class: "muted" }, "No volume-backed breakout in the last year");
+    const trig = b && b.dist20 != null && b.dist20 < 0 && b.state === "none"
+      ? h("span", { class: "muted" }, ` · needs ${spct(-b.dist20 / (1 + b.dist20))} to clear its 20-day high`) : null;
+    return h("div", { class: "small", style: "margin-top:4px", title: "Resistance zone: swing highs of the last year within 3% of the nearest one above the price. Breakout: close above the highest close of the previous 20 sessions on 2×+ the average turnover, closing in the upper half of the day's range." },
+      res, h("br"), brk, trig);
   }
   const pl = (label, value, sub, cls) => h("div", { class: "pl" }, h("span", null, label), h("b", null, value),
     sub ? h("small", { class: cls || "" }, sub) : null);

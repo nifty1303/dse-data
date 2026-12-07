@@ -311,7 +311,14 @@ def breakout(c, h, l, val, traded):
     level = prior_hi.where(today).ffill(limit=BRK_HOLD - 1)                  # the level the latest breakout cleared
     recent = today.astype(float).rolling(BRK_HOLD, min_periods=1).max() > 0
     held = recent & (c > level)
-    return {"brk_dist20": (c / prior_hi - 1).clip(-0.5, 0.5),
+    # The latest volume-backed breakout of the last year, however old: sessions since, and the level it cleared vs today.
+    pos = pd.DataFrame(np.arange(len(c))[:, None].repeat(c.shape[1], 1), index=c.index, columns=c.columns)
+    last_pos = pos.where(today).ffill()
+    last_days = (pos - last_pos).where(c.notna())
+    last_days = last_days.where(last_days <= RES_LOOK)
+    last_level = prior_hi.where(today).ffill().where(last_days.notna())
+    return {"brk_last_days": last_days, "brk_last_dist": (last_level / c - 1),
+            "brk_dist20": (c / prior_hi - 1).clip(-0.5, 0.5),
             "brk_valx": np.log(vx.clip(lower=0.05)).clip(-3, 3).fillna(0),
             "vol_breakout": today.astype(float).where(c.notna()),
             "vol_breakout5": held.astype(float).where(c.notna()),
@@ -545,5 +552,5 @@ FEATURES = [f for fs in ANGLES.values() for f in fs]
 # shares beat others. Backtests improved without it, so it drives the warning banner only.
 MODEL_ANGLES = {a: cols for a, cols in ANGLES.items() if a != "Market mood"}
 MODEL_FEATURES = [f for fs in MODEL_ANGLES.values() for f in fs]
-INFO_COLS = ["brk_level_dist", "res_top_dist", "ma5_vs_ma10", "off_low10", "dd20", "up20", "fair_shift", "stop_basis", "target_basis", "up_room", "down_risk", "leg_days", "leg_move", "up_len", "dn_len", "up_pct", "dn_pct",
+INFO_COLS = ["brk_level_dist", "brk_last_days", "brk_last_dist", "res_top_dist", "ma5_vs_ma10", "off_low10", "dd20", "up20", "fair_shift", "stop_basis", "target_basis", "up_room", "down_risk", "leg_days", "leg_move", "up_len", "dn_len", "up_pct", "dn_pct",
              "n_legs", "regularity", "exit_days", "med_trades", "trend_eff", "uc_hits250", "history_days"]

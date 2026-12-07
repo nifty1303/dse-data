@@ -389,12 +389,18 @@ def reasons(p, contrib_row, ctx, key, n=3):
     return [sentence(a, p, ctx, key) for a in pos], [sentence(a, p, ctx, key) for a in neg]
 
 
-def brk_info(p, price):
-    """Breakout state for the site: today / recent (holding) / none, turnover multiple, the level cleared."""
+def brk_info(p, price, dates=None):
+    """Breakout state for the site: today / recent (holding) / none, turnover multiple, the level cleared,
+    and the latest volume-backed breakout of the last year (sessions ago, its date, the level it cleared)."""
     state = "today" if p["vol_breakout"] > 0 else "recent" if p["vol_breakout5"] > 0 else "none"
     lvl = price * (1 + p["brk_level_dist"]) if state != "none" and not pd.isna(p["brk_level_dist"]) else None
+    ld = None if pd.isna(p["brk_last_days"]) else int(p["brk_last_days"])
+    last = None
+    if ld is not None:
+        last = {"days": ld, "level": _r(price * (1 + p["brk_last_dist"]), 2) if not pd.isna(p["brk_last_dist"]) else None,
+                "date": pd.Timestamp(dates[-1 - ld]).strftime("%d %b %Y").lstrip("0") if dates is not None and ld < len(dates) else None}
     return {"state": state, "valx": _r(math.exp(p["brk_valx"]), 2) if not pd.isna(p["brk_valx"]) else None,
-            "dist20": _r(p["brk_dist20"], 4), "level": _r(lvl, 2)}
+            "dist20": _r(p["brk_dist20"], 4), "level": _r(lvl, 2), "last": last}
 
 
 def res_info(p, price):
@@ -525,7 +531,7 @@ def build(m, panel, ex, H, market_mood, out_dir, run_kind):
             "val": _r(val_today.get(sym), 2), "val20": _r(val_avg20.get(sym), 2), "vspike": _r(vspike.get(sym), 2),
             "vspike_prev": _r(vspike_prev.get(sym), 2), "vfirst": bool(vfirst.get(sym, False)),
             "vol": _r(m.volume[sym].iloc[-1], 0),
-            "brk": brk_info(p, close_raw[sym]), "res": res_info(p, close_raw[sym]),
+            "brk": brk_info(p, close_raw[sym], dates), "res": res_info(p, close_raw[sym]),
             "spark": [_r(v, 2) for v in m.close[sym].iloc[-40:].values],
             "s": horizon_row("short", sym),
         })

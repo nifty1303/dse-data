@@ -202,9 +202,18 @@
   const PAIDUP = ["Very low", "Low", "Mid", "Large"];
   const PAIDUP_RANGE = { "Very low": "under Tk 10 crore", Low: "Tk 10–30 crore", Mid: "Tk 30–100 crore", Large: "over Tk 100 crore" };
   const cr = x => (x == null ? "–" : `Tk ${num(x, x < 10 ? 1 : 0)} cr`);
+  function brkTags(r) {
+    const b = r.brk, z = r.res;
+    return [b && b.state !== "none" ? h("span", { class: "tag brk", title: b.state === "today"
+        ? `Closed above its 20-session high on ${num(b.valx, 1)}× its average turnover, in the upper half of the day's range`
+        : `Broke out on heavy volume in the last 5 sessions and is holding above Tk ${num(b.level)}` },
+        b.state === "today" ? `Volume breakout · ${num(b.valx, 1)}×` : "Breakout holding") : null,
+      z && z.near ? h("span", { class: "tag junk", title: `Resistance zone Tk ${num(z.lo)}–${num(z.hi)}, ${z.touches} touch(es) in the last year` },
+        `Under resistance · ${spct(z.dist)}`) : null];
+  }
   function tags(r) {
     const junk = /junk/i.test(r.type);
-    return [h("span", { class: junk ? "tag junk" : "tag" }, r.type),
+    return [...brkTags(r), h("span", { class: junk ? "tag junk" : "tag" }, r.type),
       r.stage && r.stage !== "Quiet" ? h("span", { class: junk ? "tag junk" : "tag" }, r.stage + " stage") : null,
       r.paidup ? h("span", { class: "tag", title: `Paid-up ${cr(r.paidup_cr)} (${PAIDUP_RANGE[r.paidup]})` },
         `${r.paidup} paid-up · ${cr(r.paidup_cr)}`) : null,
@@ -318,7 +327,7 @@
       count.textContent = `${rows.length} of ${list.length} shares`;
       box.textContent = "";
       box.appendChild(rows.length ? h("div", { class: "tbl-wrap" }, h("table", null,
-        h("thead", null, h("tr", null, ["#", "Share", "Tag", "Close", "Change", "Turnover today", "7-day avg", "Spike", "Yesterday", "Journey"]
+        h("thead", null, h("tr", null, ["#", "Share", "Tag", "Close", "Change", "Turnover today", "7-day avg", "Spike", "Yesterday", "Journey", "Breakout / resistance"]
           .map((c, i) => h("th", { class: [3, 4, 5, 6, 7].includes(i) ? "r" : "" }, c)))),
         h("tbody", null, rows.map(r => h("tr", { onclick: () => go(r.sym) },
           h("td", null, String(list.indexOf(r) + 1)), h("td", null, h("b", null, r.sym), h("div", { class: "small muted" }, r.sector)),
@@ -328,7 +337,8 @@
           h("td", { class: "r" }, h("b", null, r.vspike == null ? "–" : num(r.vspike, 1) + "×"),
             r.vfirst ? h("div", null, h("span", { class: "vfirst" }, "1st day")) : null),
           h("td", { class: "r muted" }, r.vspike_prev == null ? "–" : num(r.vspike_prev, 1) + "×"),
-          h("td", { class: "small" }, r.s.phase))))))
+          h("td", { class: "small" }, r.s.phase),
+          h("td", { class: "small" }, brkTags(r).some(Boolean) ? brkTags(r) : r.res ? `zone ${spct(r.res.dist)} above` : "–"))))))
         : h("div", { class: "empty" }, `No share matches “${q}”`));
     };
     const input = h("input", { type: "search", placeholder: "Search a share, e.g. BRACBANK", autocomplete: "off", value: S.volQ || "",
@@ -491,6 +501,9 @@
     ["stop_dist", "Stop", r => spct(-r.s.stop_dist), r => r.s.stop_dist, "r"],
     ["dev2y", "vs usual level", r => spct(r.dev2y), r => r.dev2y, "r"],
     ["phase", "Journey", r => r.s.phase, r => r.s.phase],
+    ["brk", "Breakout", r => !r.brk || r.brk.state === "none" ? "–" : r.brk.state === "today" ? `Today ${num(r.brk.valx, 1)}×` : "Holding",
+      r => !r.brk ? 0 : r.brk.state === "today" ? 2 + (r.brk.valx || 0) / 100 : r.brk.state === "recent" ? 1 : 0, "r"],
+    ["res", "To resistance", r => r.res ? `${spct(r.res.dist)} (${r.res.touches})` : "clear", r => r.res ? r.res.dist : 0.3, "r"],
     ["conf", "Confidence", r => r.s.conf, r => r.s.conf, "r"],
     ["band", "2-yr range", r => pct(r.band), r => r.band, "r"],
     ["type", "Type", r => r.type, r => r.type],
@@ -1021,6 +1034,24 @@
   }
 
   // ---------- Stock page
+  // Volume-backed breakout and the nearest resistance zone (see analysis/features.py: breakout, resistance_zone)
+  function brkCard(d) {
+    const b = d.brk || {}, z = d.res, m = d.metrics, o = d.s;
+    const state = b.state === "today" ? h("b", { class: "up" }, "Breakout today") : b.state === "recent" ? h("b", { class: "up" }, "Recent breakout, holding")
+      : m.brk_dist20 > 0 ? h("b", null, "Above 20-day high, but no volume") : "None";
+    const zoneTxt = !z ? "None within +30% (clear air)" :
+      h("span", null, `Tk ${num(z.lo)}–${num(z.hi)} `, h("b", { class: z.near ? "down" : "" }, spct(z.dist)), ` · ${z.touches} touch${z.touches === 1 ? "" : "es"}${z.touches >= 3 ? " (strong)" : ""}`);
+    const beforeTp = z && o.target_dist != null && z.dist < o.target_dist - 0.005;
+    return h("div", { class: "card" }, h("h3", null, "Breakout & resistance"), h("div", { class: "kv" }, ...[
+      ["Volume-backed breakout", state],
+      ["Close vs previous 20-day high", spct(m.brk_dist20)],
+      ["Turnover vs 20-session average", b.valx != null ? num(b.valx, 1) + "×" : "–"],
+      b.level != null ? ["Level it cleared", `Tk ${num(b.level)}`] : null,
+      ["Nearest resistance zone", zoneTxt],
+      z ? ["Zone vs take-profit", beforeTp ? h("span", { class: "down" }, `before the take-profit (${spct(o.target_dist)}): may cap the move`) : "at or beyond the take-profit"] : null,
+    ].filter(Boolean).flatMap(([k, v]) => [h("div", null, k), h("div", null, v)])),
+      h("div", { class: "small muted", style: "margin-top:6px" }, "Breakout: close above the highest close of the previous 20 sessions on 2×+ the average turnover, closing in the upper half of the day's range; it keeps counting for 5 sessions while the price holds above that level. Resistance zone: swing highs of the last year (highest close within 10 sessions either side) within 3% of the nearest one above the price."));
+  }
   async function viewStock(sym) {
     let d = S.cache[sym];
     if (!d) {
@@ -1058,6 +1089,7 @@
         h("span", null, h("i", { class: "area", style: `background:${css("--range")};opacity:.28` }), "Regular range (2 yrs, 10th–90th pct)"),
         h("span", null, h("i", { class: "area", style: `background:${css("--s2")};opacity:.22` }), "Current swing (3 months)"),
         h("span", null, h("i", { style: `background:${css("--muted")}` }), "Outlier low / high (2 yrs)"),
+        d.res ? h("span", null, h("i", { class: "area", style: `background:${css("--sell")};opacity:.3` }), "Resistance zone") : null,
         h("span", null, h("i", { class: "dot", style: `background:${css("--buy")}` }), "Swing low"),
         h("span", null, h("i", { class: "dot", style: `background:${css("--sell")}` }), "Swing high"),
         h("span", null, h("i", { class: "area", style: `background:${o.verdict === "Sell" ? css("--sell") : css("--buy")};opacity:.3` }), "Plan: take-profit and stop-loss until " + SELLBY())),
@@ -1075,6 +1107,7 @@
           ["Typical fall", m.dn_len != null ? `${Math.round(m.dn_len)} days, ${spct(m.dn_pct, 0)}` : "–"],
           ["Completed swings / regularity", `${m.n_legs ?? "–"} / ${m.regularity != null ? pct(m.regularity) : "–"}`],
         ])),
+        brkCard(d),
         h("div", { class: "card" }, h("h3", null, "How the outlook changed"),
           h("div", { class: "small muted", style: "margin-bottom:4px" }, "Lead (take-profit chance minus stop chance, points) over the last 3 months"),
           histBox,
@@ -1132,6 +1165,11 @@
         bands: [
           { lo: cut(s.p10_all), hi: cut(s.p90_all), color: css("--range"), opacity: 0.16, name: "Regular range" },
           { lo: cut(s.p10_60), hi: cut(s.p90_60), color: css("--s2"), opacity: 0.12, name: "Current swing" },
+          ...(d.res ? [(() => {                     // nearest resistance zone, drawn over the last 3 months (adjusted prices)
+            const k = s.close[n - 1] / d.close, z = i => (n - 1 - i < 63 ? 1 : null);
+            return { lo: cut(s.close.map((_, i) => z(i) && d.res.lo * k)), hi: cut(s.close.map((_, i) => z(i) && d.res.hi * k)),
+              color: css("--sell"), opacity: 0.18, name: "Resistance zone" };
+          })()] : []),
         ],
         series: [
           { name: "Outlier high", values: cut(s.max_all), color: css("--muted"), width: 1, endLabel: false },

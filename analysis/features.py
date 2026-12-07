@@ -171,6 +171,12 @@ def build(m):
     W["close_loc"] = _mean((((c - l) - (h - c)) / rng).fillna(0), 5)
     W["pv_diverge"] = (np.sign(W["ret10"]) * -W["vol_ratio20"]).clip(-4, 4)
 
+    # ---- C2. volume-backed breakout & resistance zone
+    brk = breakout(c, h, l, val, m.traded)
+    W.update(brk)
+    zone = resistance_zone(c, h)
+    W.update(zone)
+
     # ---- D. liquidity
     W["liq_value"] = np.log1p(_median(val, 60, 20))
     W["zero_days"] = _mean((v == 0).astype(float), 60, 20)
@@ -199,7 +205,8 @@ def build(m):
     fair = avg2y.where(~shifted, avg1y)
     W["fair_shift"] = shifted.astype(float).where(c.notna())
     W["dev2y"] = (c / fair - 1).clip(-0.9, 3)
-    W["target_dist"], W["target_basis"] = dynamic_target(c, W["vol20"], {1: c.rolling(60, min_periods=20).max(), 2: fair, 3: p90_all})
+    W["target_dist"], W["target_basis"] = dynamic_target(c, W["vol20"], {1: c.rolling(60, min_periods=20).max(), 2: fair, 3: p90_all,
+                                                                      4: c * (1 + zone["res_dist"].where(zone["res_dist"] < RES_NONE))})
     W["target_stop"] = (W["target_dist"] / W["stop_dist"]).clip(0, 5)
 
     # ---- F. relative strength & market
@@ -283,6 +290,84 @@ def build(m):
     return panel, extras
 
 
+BRK_DAYS = 20       # breakout: close above the highest close of the previous 20 sessions
+BRK_VOL = 2.0       # on turnover of 2x+ its average over those 20 traded sessions
+BRK_LOC = 0.5       # closing in the upper half of the day's range (buyers held it)
+BRK_HOLD = 5        # a breakout still counts for 5 sessions while the price holds above the old high
+
+
+def breakout(c, h, l, val, traded):
+    """
+    Volume-backed breakout, known on the day: today's close clears the highest close of the
+    previous 20 sessions, on at least 2x the average turnover of those sessions (no-trade days
+    left out), closing in the upper half of the day's range. Recent breakouts (last 5 sessions)
+    still count while the close holds above the level they broke.
+    """
+    prior_hi = c.shift(1).rolling(BRK_DAYS, min_periods=10).max()
+    avg_val = val.where(traded & (val > 0)).shift(1).rolling(BRK_DAYS, min_periods=5).mean()
+    vx = (val / avg_val).where(traded)
+    loc = ((c - l) / (h - l).replace(0, np.nan)).fillna(0.5)
+    today = (c > prior_hi) & (vx >= BRK_VOL) & (loc >= BRK_LOC)
+    level = prior_hi.where(today).ffill(limit=BRK_HOLD - 1)                  # the level the latest breakout cleared
+    recent = today.astype(float).rolling(BRK_HOLD, min_periods=1).max() > 0
+    held = recent & (c > level)
+    return {"brk_dist20": (c / prior_hi - 1).clip(-0.5, 0.5),
+            "brk_valx": np.log(vx.clip(lower=0.05)).clip(-3, 3).fillna(0),
+            "vol_breakout": today.astype(float).where(c.notna()),
+            "vol_breakout5": held.astype(float).where(c.notna()),
+            "brk_level_dist": (level / c - 1).where(held).clip(-0.5, 0)}
+
+
+RES_LOOK = 250      # resistance from swing highs of the last year
+RES_PEAK = 10       # a swing high is the highest close within 10 sessions either side (confirmed 10 sessions later)
+RES_BAND = 0.03     # swing highs within 3% of each other form one zone
+RES_NONE = 0.30     # distance used when no zone sits above the price
+
+
+def resistance_zone(c, h):
+    """
+    Nearest resistance zone above today's close, known on the day: swing highs of the last year
+    (a close that is the highest within 10 sessions either side, so it is confirmed 10 sessions
+    later), grouped when within 3% of the nearest one above the price. The zone runs from the
+    lowest of those closes to the highest day's high among them; touches = how many swing highs
+    formed it (more touches, stronger ceiling).
+    """
+    win = 2 * RES_PEAK + 1
+    peak = (c == c.rolling(win, center=True, min_periods=win).max()) & c.notna()
+    known = peak.shift(RES_PEAK, fill_value=False)        # known on day t: peaks at t-10 and earlier
+    cv, hv = c.values, h.values
+    kv = known.values
+    T, N = cv.shape
+    lo = np.full((T, N), np.nan)
+    hi = np.full((T, N), np.nan)
+    n = np.zeros((T, N))
+    for j in range(N):
+        for t in range(T):
+            p = cv[t, j]
+            if np.isnan(p):
+                continue
+            a = max(0, t - RES_LOOK)
+            idx = np.flatnonzero(kv[a:t + 1, j]) + a - RES_PEAK          # peak days, known by t
+            idx = idx[idx >= 0]
+            if not len(idx):
+                continue
+            pk = cv[idx, j]
+            above = pk > p * 1.005
+            if not above.any():
+                continue
+            near = pk[above].min()
+            sel = above & (pk <= near * (1 + RES_BAND))
+            lo[t, j], hi[t, j], n[t, j] = near, max(hv[idx[sel], j].max(), pk[sel].max()), sel.sum()
+    lo = pd.DataFrame(lo, index=c.index, columns=c.columns)
+    hi = pd.DataFrame(hi, index=c.index, columns=c.columns)
+    dist = (lo / c - 1).clip(0, 1)
+    return {"res_dist": dist.fillna(RES_NONE).where(c.notna()),
+            "res_width": (hi / lo - 1).clip(0, 0.2).fillna(0).where(c.notna()),
+            "res_touches": pd.DataFrame(n, index=c.index, columns=c.columns).where(c.notna()),
+            "res_near": (dist < 0.03).astype(float).where(c.notna()),
+            "res_top_dist": (hi / c - 1).clip(0, 1)}
+
+
 STOP_RANGE = (0.03, 0.12)
 STOP_BASIS = {0: "20-day low", 1: "3-month low", 2: "volatility"}
 
@@ -310,14 +395,15 @@ def dynamic_stop(c, vol):
 
 
 GOAL_MIN, GOAL_MAX = 0.05, 0.15
-TARGET_BASIS = {0: "minimum goal", 1: "3-month high", 2: "usual price level", 3: "top of regular range"}
+TARGET_BASIS = {0: "minimum goal", 1: "3-month high", 2: "usual price level", 3: "top of regular range", 4: "resistance zone"}
 
 
 def dynamic_target(c, vol, levels):
     """
     Each share's own take-profit (never below +5%), known on the day: the nearest resistance
     above the price, less 1% so the sell order gets filled before it - the 3-month high, the
-    2-year average, or the top of the 2-year regular range - if it is at least 5% away and
+    2-year average, the top of the 2-year regular range, or the bottom of the nearest resistance
+    zone (swing highs of the last year) - if it is at least 5% away and
     within what the share usually moves in a month (1.2 x daily swing x sqrt(20), max 15%).
     Otherwise +5%.
     """
@@ -440,6 +526,7 @@ ANGLES = {
     "Trend & momentum": ["ret5", "ret10", "ret20", "ret60", "dist_ma20", "dist_ma50", "ma20_slope",
                          "rsi", "higher_low"],
     "Money flow": ["vol_ratio5", "vol_ratio20", "updown_vol", "trade_size", "close_loc", "pv_diverge"],
+    "Breakout & resistance": ["brk_dist20", "brk_valx", "vol_breakout", "vol_breakout5", "res_dist", "res_width", "res_touches", "res_near"],
     "Liquidity": ["liq_value", "zero_days"],
     "Risk": ["vol20", "vol60", "reach20", "reach5_hits20", "uc_hits20", "lc_hits20", "drawdown120", "gap_down20", "stop_dist", "stop_sig",
              "target_dist", "target_stop"],
@@ -458,5 +545,5 @@ FEATURES = [f for fs in ANGLES.values() for f in fs]
 # shares beat others. Backtests improved without it, so it drives the warning banner only.
 MODEL_ANGLES = {a: cols for a, cols in ANGLES.items() if a != "Market mood"}
 MODEL_FEATURES = [f for fs in MODEL_ANGLES.values() for f in fs]
-INFO_COLS = ["ma5_vs_ma10", "off_low10", "dd20", "up20", "fair_shift", "stop_basis", "target_basis", "up_room", "down_risk", "leg_days", "leg_move", "up_len", "dn_len", "up_pct", "dn_pct",
+INFO_COLS = ["brk_level_dist", "res_top_dist", "ma5_vs_ma10", "off_low10", "dd20", "up20", "fair_shift", "stop_basis", "target_basis", "up_room", "down_risk", "leg_days", "leg_move", "up_len", "dn_len", "up_pct", "dn_pct",
              "n_legs", "regularity", "exit_days", "med_trades", "trend_eff", "uc_hits250", "history_days"]

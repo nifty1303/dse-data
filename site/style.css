@@ -152,6 +152,7 @@ h3 { font-size: 15px; margin: 0 0 8px; }
 
 .tag { display: inline-block; font-size: 11px; padding: 1px 8px; border-radius: 99px; background: var(--surface-2); color: var(--ink-2); margin: 2px 4px 0 0; white-space: nowrap; }
 .tag.junk { background: var(--warn-bg); color: var(--warn-ink); }
+.tag.brk { background: var(--buy); color: #fff; }
 
 /* ---------- pick cards */
 .picks { display: grid; gap: 12px; grid-template-columns: repeat(auto-fill, minmax(min(100%, 380px), 1fr)); }

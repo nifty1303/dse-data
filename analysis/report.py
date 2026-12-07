@@ -77,6 +77,10 @@ def tone(angle, p, key):
         return 1 if p["rsi"] < 30 else -1 if p["rsi"] > 70 else sgn(p["ret20"], 0.02)
     if angle == "Money flow":
         return sgn(p["updown_vol"], 0.1)
+    if angle == "Breakout & resistance":
+        if p["vol_breakout5"] > 0:
+            return 1
+        return -1 if p["res_near"] > 0 else 0
     if angle == "Liquidity":
         return 1 if not pd.isna(p["liq_value"]) and math.expm1(p["liq_value"]) >= 1 else -1
     if angle == "Risk":
@@ -138,6 +142,8 @@ def sentence(angle, p, ctx, key):
                 "sellers are in control (distribution)" if ud < 0.9 else "buyers and sellers are evenly matched")
         return (f"This week's volume is {vr:.1f}× its normal level, and over 4 weeks {ud:.1f}× as many shares "
                 f"traded on up days as on down days — {side}.")
+    if angle == "Breakout & resistance":
+        return breakout_text(p, ctx["price"]) + " " + zone_text(p, ctx["price"])
     if angle == "Liquidity":
         liq = math.expm1(p["liq_value"]) if not pd.isna(p["liq_value"]) else 0
         ease = ("buying and selling is easy" if liq >= 5 else "it is reasonably tradable" if liq >= 1
@@ -188,6 +194,39 @@ def sentence(angle, p, ctx, key):
     return angle
 
 
+def breakout_text(p, price):
+    """Volume-backed breakout: today, or in the last 5 sessions and still holding above the level it cleared."""
+    vx = math.exp(p["brk_valx"]) if not pd.isna(p["brk_valx"]) else None
+    turn = f"{vx:.1f}× its average turnover of the last 20 sessions" if vx else "unknown turnover"
+    if p["vol_breakout"] > 0:
+        return (f"Volume-backed breakout today: it closed {p['brk_dist20']:+.1%} above its highest close of the previous 20 sessions "
+                f"on {turn}, in the upper half of the day's range — buyers paid up and held it.")
+    if p["vol_breakout5"] > 0:
+        lvl = price * (1 + p["brk_level_dist"]) if not pd.isna(p["brk_level_dist"]) else None
+        return ("It broke out on heavy volume in the last 5 sessions and is still holding above the level it cleared"
+                + (f" (Tk {lvl:,.2f}, {-p['brk_level_dist']:.1%} below)." if lvl else "."))
+    if not pd.isna(p["brk_dist20"]) and p["brk_dist20"] > 0:
+        return f"It closed above its 20-session high, but without the volume to back it (only {turn}): an unconfirmed breakout."
+    return (f"No breakout: it is {-p['brk_dist20']:.1%} below its highest close of the previous 20 sessions ({turn} today)."
+            if not pd.isna(p["brk_dist20"]) else "No breakout reading yet.")
+
+
+def zone_text(p, price, td=None):
+    """The nearest resistance zone above the price (swing highs of the last year)."""
+    from .features import RES_NONE
+    d = p["res_dist"]
+    if pd.isna(d) or d >= RES_NONE:
+        return "No resistance zone sits above the price within the last year's swing highs (clear air up to +30%)."
+    lo, hi, n = price * (1 + d), price * (1 + p["res_top_dist"]), int(p["res_touches"])
+    s = (f"Nearest resistance zone Tk {lo:,.2f}–{hi:,.2f} ({d:+.1%} away), where it turned down {n} time{'s' if n != 1 else ''} in the last year"
+         + (" — a strong ceiling" if n >= 3 else ""))
+    if d < 0.03:
+        s += "; the price is right under it, so it needs to break through (ideally on volume) before it can run"
+    if td is not None and d < td - 0.005:
+        s += f"; the zone sits before the take-profit (+{td:.1%}), so sellers there may cap the move"
+    return s + "."
+
+
 def mood_text(breadth, mkt20):
     """The market right now, in a few words."""
     from .expected import GLOOMY, HOT
@@ -223,6 +262,7 @@ TARGET_TEXT = {
     1: "just under its 3-month high (Tk {lvl:,.2f}), where sellers stepped in last time",
     2: "just under its usual price level (Tk {lvl:,.2f}), where shares below it tend to drift back to",
     3: "just under the top of its 2-year regular range (Tk {lvl:,.2f})",
+    4: "just under the bottom of its nearest resistance zone (Tk {lvl:,.2f}), where it turned down before in the last year",
 }
 
 
@@ -349,6 +389,24 @@ def reasons(p, contrib_row, ctx, key, n=3):
     return [sentence(a, p, ctx, key) for a in pos], [sentence(a, p, ctx, key) for a in neg]
 
 
+def brk_info(p, price):
+    """Breakout state for the site: today / recent (holding) / none, turnover multiple, the level cleared."""
+    state = "today" if p["vol_breakout"] > 0 else "recent" if p["vol_breakout5"] > 0 else "none"
+    lvl = price * (1 + p["brk_level_dist"]) if state != "none" and not pd.isna(p["brk_level_dist"]) else None
+    return {"state": state, "valx": _r(math.exp(p["brk_valx"]), 2) if not pd.isna(p["brk_valx"]) else None,
+            "dist20": _r(p["brk_dist20"], 4), "level": _r(lvl, 2)}
+
+
+def res_info(p, price):
+    """Nearest resistance zone above the price, in traded prices (None when there is none within +30%)."""
+    from .features import RES_NONE
+    d = p["res_dist"]
+    if pd.isna(d) or d >= RES_NONE:
+        return None
+    return {"lo": _r(price * (1 + d), 2), "hi": _r(price * (1 + p["res_top_dist"]), 2), "dist": _r(d, 4),
+            "touches": int(p["res_touches"]), "near": bool(p["res_near"] > 0)}
+
+
 # ------------------------------------------------------------ main builder
 def build(m, panel, ex, H, market_mood, out_dir, run_kind):
     """H: {key: {"score_days": rows -> {date: table}, "contrib": panel day -> DataFrame,
@@ -400,6 +458,7 @@ def build(m, panel, ex, H, market_mood, out_dir, run_kind):
         tbasis = TARGET_TEXT[tcode].format(lvl=price * (1 + float(r["target_dist"])) / 0.99)
         rule_buy, rule_sell, tag_why, rationale = tag_reason(r, price, sell_by, basis, tbasis)
         rationale.append(journey(pt.loc[sym], r["phase"]))
+        rationale.append(breakout_text(pt.loc[sym], price) + " " + zone_text(pt.loc[sym], price, float(r["target_dist"])))
         dv = float(dev2[sym]) if not pd.isna(dev2[sym]) else None
         if dv is not None:
             rationale.append("Price " + dev_text(dv, price / (1 + dv), bool(pt.at[sym, "fair_shift"] == 1)))
@@ -466,6 +525,7 @@ def build(m, panel, ex, H, market_mood, out_dir, run_kind):
             "val": _r(val_today.get(sym), 2), "val20": _r(val_avg20.get(sym), 2), "vspike": _r(vspike.get(sym), 2),
             "vspike_prev": _r(vspike_prev.get(sym), 2), "vfirst": bool(vfirst.get(sym, False)),
             "vol": _r(m.volume[sym].iloc[-1], 0),
+            "brk": brk_info(p, close_raw[sym]), "res": res_info(p, close_raw[sym]),
             "spark": [_r(v, 2) for v in m.close[sym].iloc[-40:].values],
             "s": horizon_row("short", sym),
         })
@@ -541,7 +601,7 @@ def build(m, panel, ex, H, market_mood, out_dir, run_kind):
             "contrib": {key: {a: _r(per[key]["contrib"].at[sym, a], 2) for a in MODEL_ANGLES} for key in H},
             "levels": {k: _r(bands[k][sym].iloc[-1], 3) for k in bands},
             "metrics": {k: _r(pt.at[sym, k], 4) for k in
-                        ["band_all", "band60", "reward_risk", "up_room", "down_risk", "leg_progress", "ret5", "ret20",
+                        ["brk_dist20", "brk_valx", "res_dist", "res_touches", "band_all", "band60", "reward_risk", "up_room", "down_risk", "leg_progress", "ret5", "ret20",
                          "rsi", "vol_ratio5", "updown_vol", "trade_size", "vol20", "reach20", "reach5_hits20", "uc_hits20", "rel_mkt20",
                          "rel_sec20", "junk_score", "analog_ret_short", "analog_win_short", "regularity", "n_legs", "up_len", "dn_len", "up_pct", "dn_pct",
                          "med_trades", "history_days"]},

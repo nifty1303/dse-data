@@ -17,6 +17,7 @@ FUNDAMENTALS_CSV = "data/fundamentals.csv"
 
 CIRCUIT_DROP = -0.105       # beyond DSE's ~10% daily limit
 MIN_PRICE_FOR_ACTION = 2.0  # sub-2 Tk stocks jump >10% on a single tick
+OPEN_VS_CLOSE_MIN = 0.85    # an open this far below the day's close is a bad print, not a record-date gap
 NON_EQUITY = {"Corporate Bond", "Debenture"}
 # Paid-up capital bands in Tk crore (1 crore = Tk 10 mn). "Low paid-up" on DSE usually means under 30 crore.
 PAIDUP_BANDS = ([0, 10, 30, 100, float("inf")], ["Very low", "Low", "Mid", "Large"])
@@ -54,7 +55,10 @@ def detect_actions(raw_close, open_, skip=()):
     prev = raw_close.shift(1)
     r = raw_close / prev - 1
     gap = open_ / prev
-    hits = (r < CIRCUIT_DROP) & (gap < 0.97) & (prev >= MIN_PRICE_FOR_ACTION)
+    # A bad print (e.g. open reported as Tk 1.7 on a Tk 12 share) is not a gap: after a real
+    # record date the share opens near where it then trades, within the ~10% daily limit of its close.
+    sane_open = open_ >= raw_close * OPEN_VS_CLOSE_MIN
+    hits = (r < CIRCUIT_DROP) & (gap < 0.97) & sane_open & (prev >= MIN_PRICE_FOR_ACTION)
     hits.loc[:, hits.columns.isin(list(skip))] = False
     rows = []
     for date, sym in zip(*np.where(hits.values)):

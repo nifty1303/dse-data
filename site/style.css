@@ -415,3 +415,23 @@ nav.tabs a.nav-season.on { background: var(--season); color: #fff; }
 .mstrip { display: grid; grid-template-columns: repeat(12, 18px); gap: 2px; }
 .mcell { display: inline-block; width: 18px; height: 18px; border-radius: 3px; font-size: 9px; line-height: 18px; text-align: center; color: var(--ink-2); border: 1px solid var(--border); }
 .mcell.now { outline: 2px solid var(--ink); outline-offset: 0; font-weight: 700; }
+
+/* Resistance / support / breakout table on the pick card */
+.levels { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 6px 10px; align-items: start; margin-top: 10px; padding-top: 8px; border-top: 1px solid var(--border); font-size: 13px; }
+.expbox .levels b { font-size: inherit; }
+.lv-k { font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; padding: 3px 8px; margin-top: 1px; border-radius: 6px; white-space: nowrap; text-align: center; }
+.lv-k.res { background: var(--sell-wash); color: var(--sell-ink); }
+.lv-k.sup { background: var(--buy-wash); color: var(--buy-ink); }
+.lv-k.brk { background: color-mix(in srgb, var(--accent) 16%, transparent); color: var(--accent); }
+.lv-p { font-weight: 700; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.lv-d { font-weight: 700; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.lv-d.res { color: var(--sell-strong); }
+.lv-d.sup { color: var(--buy-strong); }
+.lv-d.brk { color: var(--accent); }
+.lv-v { min-width: 0; }
+.lv-m { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 10px; }
+.lv-x { color: var(--ink-2); font-size: 12px; }
+.lv-t .dots { letter-spacing: 1px; font-size: 9px; vertical-align: 1px; color: var(--muted); }
+.lv-t.strong { color: var(--ink); font-weight: 600; }
+.lv-t.strong .dots { color: var(--ink); }
+.lv-n { color: var(--muted); font-size: 12px; margin-top: 1px; line-height: 1.35; }

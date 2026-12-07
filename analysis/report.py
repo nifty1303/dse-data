@@ -413,6 +413,15 @@ def res_info(p, price):
             "touches": int(p["res_touches"]), "near": bool(p["res_near"] > 0)}
 
 
+def sup_info(p, price):
+    """Nearest support zone below the price, in traded prices (None when there is none within -30%)."""
+    d = p["sup_dist"]
+    if pd.isna(d) or d <= -0.30:
+        return None
+    return {"hi": _r(price * (1 + d), 2), "lo": _r(price * (1 + p["sup_bot_dist"]), 2), "dist": _r(d, 4),
+            "touches": int(p["sup_touches"])}
+
+
 # ------------------------------------------------------------ main builder
 def build(m, panel, ex, H, market_mood, out_dir, run_kind):
     """H: {key: {"score_days": rows -> {date: table}, "contrib": panel day -> DataFrame,
@@ -531,7 +540,7 @@ def build(m, panel, ex, H, market_mood, out_dir, run_kind):
             "val": _r(val_today.get(sym), 2), "val20": _r(val_avg20.get(sym), 2), "vspike": _r(vspike.get(sym), 2),
             "vspike_prev": _r(vspike_prev.get(sym), 2), "vfirst": bool(vfirst.get(sym, False)),
             "vol": _r(m.volume[sym].iloc[-1], 0),
-            "brk": brk_info(p, close_raw[sym], dates), "res": res_info(p, close_raw[sym]),
+            "brk": brk_info(p, close_raw[sym], dates), "res": res_info(p, close_raw[sym]), "sup": sup_info(p, close_raw[sym]),
             "spark": [_r(v, 2) for v in m.close[sym].iloc[-40:].values],
             "s": horizon_row("short", sym),
         })

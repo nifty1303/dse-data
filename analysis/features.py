@@ -176,6 +176,7 @@ def build(m):
     W.update(brk)
     zone = resistance_zone(c, h)
     W.update(zone)
+    W.update(support_zone(c))
 
     # ---- D. liquidity
     W["liq_value"] = np.log1p(_median(val, 60, 20))
@@ -375,6 +376,46 @@ def resistance_zone(c, h):
             "res_top_dist": (hi / c - 1).clip(0, 1)}
 
 
+def support_zone(c):
+    """
+    Nearest support zone below today's close, known on the day (display only, not a model input):
+    the mirror of resistance_zone. Swing lows of the last year (a close that is the lowest within
+    10 sessions either side, confirmed 10 sessions later), grouped when within 3% of the nearest one
+    below the price. The zone runs from the lowest of those closes to the highest (closes, since the
+    stop is judged on the close); touches = how many swing lows formed it. A close below it means the floor gave way.
+    """
+    win = 2 * RES_PEAK + 1
+    trough = (c == c.rolling(win, center=True, min_periods=win).min()) & c.notna()
+    kv = trough.shift(RES_PEAK, fill_value=False).values
+    cv = c.values
+    T, N = cv.shape
+    top = np.full((T, N), np.nan)
+    bot = np.full((T, N), np.nan)
+    n = np.zeros((T, N))
+    for j in range(N):
+        for t in range(T):
+            p = cv[t, j]
+            if np.isnan(p):
+                continue
+            a = max(0, t - RES_LOOK)
+            idx = np.flatnonzero(kv[a:t + 1, j]) + a - RES_PEAK
+            idx = idx[idx >= 0]
+            if not len(idx):
+                continue
+            pk = cv[idx, j]
+            below = pk < p * 0.995
+            if not below.any():
+                continue
+            near = pk[below].max()
+            sel = below & (pk >= near * (1 - RES_BAND))
+            top[t, j], bot[t, j], n[t, j] = near, pk[sel].min(), sel.sum()
+    top = pd.DataFrame(top, index=c.index, columns=c.columns)
+    bot = pd.DataFrame(bot, index=c.index, columns=c.columns)
+    return {"sup_dist": (top / c - 1).clip(-1, 0).where(c.notna()),
+            "sup_bot_dist": (bot / c - 1).clip(-1, 0).where(c.notna()),
+            "sup_touches": pd.DataFrame(n, index=c.index, columns=c.columns).where(c.notna())}
+
+
 STOP_RANGE = (0.03, 0.12)
 STOP_BASIS = {0: "20-day low", 1: "3-month low", 2: "volatility"}
 
@@ -552,5 +593,5 @@ FEATURES = [f for fs in ANGLES.values() for f in fs]
 # shares beat others. Backtests improved without it, so it drives the warning banner only.
 MODEL_ANGLES = {a: cols for a, cols in ANGLES.items() if a != "Market mood"}
 MODEL_FEATURES = [f for fs in MODEL_ANGLES.values() for f in fs]
-INFO_COLS = ["brk_level_dist", "brk_last_days", "brk_last_dist", "res_top_dist", "ma5_vs_ma10", "off_low10", "dd20", "up20", "fair_shift", "stop_basis", "target_basis", "up_room", "down_risk", "leg_days", "leg_move", "up_len", "dn_len", "up_pct", "dn_pct",
+INFO_COLS = ["brk_level_dist", "brk_last_days", "brk_last_dist", "res_top_dist", "sup_dist", "sup_bot_dist", "sup_touches", "ma5_vs_ma10", "off_low10", "dd20", "up20", "fair_shift", "stop_basis", "target_basis", "up_room", "down_risk", "leg_days", "leg_move", "up_len", "dn_len", "up_pct", "dn_pct",
              "n_legs", "regularity", "exit_days", "med_trades", "trend_eff", "uc_hits250", "history_days"]

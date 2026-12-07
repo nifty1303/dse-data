@@ -128,8 +128,16 @@
     else brk = h("span", { class: "muted" }, "No volume-backed breakout in the last year");
     const trig = b && b.dist20 != null && b.dist20 < 0 && b.state === "none"
       ? h("span", { class: "muted" }, ` · needs ${spct(-b.dist20 / (1 + b.dist20))} to clear its 20-day high`) : null;
-    return h("div", { class: "small", style: "margin-top:4px", title: "Resistance zone: swing highs of the last year within 3% of the nearest one above the price. Breakout: close above the highest close of the previous 20 sessions on 2×+ the average turnover, closing in the upper half of the day's range." },
-      res, h("br"), brk, trig);
+    const u = r.sup, stop = r.s && r.s.plan && r.s.plan.stop;
+    const sup = !u ? h("span", null, "Next support: ", h("b", { class: "down" }, "none within −30%"))
+      : h("span", null, "Next support ", h("b", null, `Tk ${num(u.lo)}–${num(u.hi)}`), ", ",
+          h("b", { class: u.dist > -0.03 ? "up" : "" }, `${spct(u.dist)} below`),
+          ` · ${u.touches} touch${u.touches === 1 ? "" : "es"}${u.touches >= 3 ? " (strong)" : ""}`,
+          stop == null ? null : stop < u.lo ? h("span", { class: "muted" }, ` · stop Tk ${num(stop)} sits under it; a close below Tk ${num(u.lo)} breaks the floor, an early exit sign`)
+            : stop > u.hi ? h("span", { class: "muted" }, ` · stop Tk ${num(stop)} is above it, so you exit before the support is tested`)
+            : h("span", { class: "muted" }, ` · stop Tk ${num(stop)} is inside the zone`));
+    return h("div", { class: "small", style: "margin-top:4px", title: "Resistance / support zone: swing highs (lows) of the last year within 3% of the nearest one above (below) the price; touches = how many times it turned there. Breakout: close above the highest close of the previous 20 sessions on 2×+ the average turnover, closing in the upper half of the day's range." },
+      res, h("br"), sup, h("br"), brk, trig);
   }
   const pl = (label, value, sub, cls) => h("div", { class: "pl" }, h("span", null, label), h("b", null, value),
     sub ? h("small", { class: cls || "" }, sub) : null);
@@ -1063,12 +1071,13 @@
     const zoneTxt = !z ? "None within +30% (clear air)" :
       h("span", null, `Tk ${num(z.lo)}–${num(z.hi)} `, h("b", { class: z.near ? "down" : "" }, spct(z.dist)), ` · ${z.touches} touch${z.touches === 1 ? "" : "es"}${z.touches >= 3 ? " (strong)" : ""}`);
     const beforeTp = z && o.target_dist != null && z.dist < o.target_dist - 0.005;
-    return h("div", { class: "card" }, h("h3", null, "Breakout & resistance"), h("div", { class: "kv" }, ...[
+    return h("div", { class: "card" }, h("h3", null, "Breakout, resistance & support"), h("div", { class: "kv" }, ...[
       ["Volume-backed breakout", state],
       ["Close vs previous 20-day high", spct(m.brk_dist20)],
       ["Turnover vs 20-session average", b.valx != null ? num(b.valx, 1) + "×" : "–"],
       b.level != null ? ["Level it cleared", `Tk ${num(b.level)}`] : null,
       ["Nearest resistance zone", zoneTxt],
+      ["Nearest support zone", !d.sup ? "None within −30%" : `Tk ${num(d.sup.lo)}–${num(d.sup.hi)} ${spct(d.sup.dist)} · ${d.sup.touches} touch${d.sup.touches === 1 ? "" : "es"}${d.sup.touches >= 3 ? " (strong)" : ""}`],
       z ? ["Zone vs take-profit", beforeTp ? h("span", { class: "down" }, `before the take-profit (${spct(o.target_dist)}): may cap the move`) : "at or beyond the take-profit"] : null,
     ].filter(Boolean).flatMap(([k, v]) => [h("div", null, k), h("div", null, v)])),
       h("div", { class: "small muted", style: "margin-top:6px" }, "Breakout: close above the highest close of the previous 20 sessions on 2×+ the average turnover, closing in the upper half of the day's range; it keeps counting for 5 sessions while the price holds above that level. Resistance zone: swing highs of the last year (highest close within 10 sessions either side) within 3% of the nearest one above the price."));

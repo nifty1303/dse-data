@@ -417,7 +417,7 @@ nav.tabs a.nav-season.on { background: var(--season); color: #fff; }
 .mcell.now { outline: 2px solid var(--ink); outline-offset: 0; font-weight: 700; }
 
 /* Resistance / support / breakout table on the pick card */
-.levels { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 6px 10px; align-items: start; margin-top: 10px; padding-top: 8px; border-top: 1px solid var(--border); font-size: 13px; }
+.levels { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 6px 10px; align-items: start; margin: 10px 0 8px; padding-top: 8px; border-top: 1px solid var(--border); font-size: 13px; }
 .expbox .levels b { font-size: inherit; }
 .lv-k { font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; padding: 3px 8px; margin-top: 1px; border-radius: 6px; white-space: nowrap; text-align: center; }
 .lv-k.res { background: var(--sell-wash); color: var(--sell-ink); }

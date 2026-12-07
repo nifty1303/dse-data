@@ -115,6 +115,7 @@
     const b = r.brk, z = r.res, u = r.sup, l = b && b.last;
     if (!b && !z && !u) return null;
     const stop = r.s && r.s.plan && r.s.plan.stop, tdist = r.s && r.s.target_dist;
+    const rng = (a, b) => num(a) === num(b) ? `Tk ${num(a)}` : `Tk ${num(a)}–${num(b)}`;
     const touch = n => h("span", { class: "lv-t" + (n >= 3 ? " strong" : "") },
       h("span", { class: "dots" }, "●".repeat(Math.min(n, 5))), ` ${n} touch${n === 1 ? "" : "es"}${n >= 3 ? " · strong" : ""}`);
     const row = (kind, label, price, dist, extra, note) => [
@@ -125,12 +126,12 @@
         note ? h("div", { class: "lv-n" }, note) : null)];
     const rows = [];
     rows.push(...(z
-      ? row("res", "Resistance", `Tk ${num(z.lo)}–${num(z.hi)}`, `▲ ${spct(z.dist)}`, touch(z.touches),
+      ? row("res", "Resistance", rng(z.lo, z.hi), `▲ ${spct(z.dist)}`, touch(z.touches),
           [z.near ? "right overhead: needs to break through, ideally on volume" : null,
            tdist != null && z.dist < tdist - 0.005 ? "sits before the take-profit, may cap the move" : null].filter(Boolean).join(" · ") || null)
       : row("res", "Resistance", "none within +30%", null, null, "clear air above")));
     rows.push(...(u
-      ? row("sup", "Support", `Tk ${num(u.lo)}–${num(u.hi)}`, `▼ ${spct(u.dist)}`, touch(u.touches),
+      ? row("sup", "Support", rng(u.lo, u.hi), `▼ ${spct(u.dist)}`, touch(u.touches),
           stop == null ? null : stop < u.lo ? `stop Tk ${num(stop)} is under it · a close below Tk ${num(u.lo)} breaks the floor: early exit sign`
             : stop > u.hi ? `stop Tk ${num(stop)} is above it · you exit before this floor is tested`
             : `stop Tk ${num(stop)} is inside the zone`)
@@ -555,7 +556,7 @@
         h("div", null, bs(o),
           h("div", { class: "mv" }, h("b", null, `TP ${spct(o.target_dist)} ${pct(o.hit)} · stop ${pct(o.stop_p)}`), ` · ${spct(r.dev2y)} vs usual level`,
             ` · ${o.phase} · Confidence ${o.conf}`),
-          h("div", { class: "tagwhy small" }, o.tag_why), planLine(r)),
+          h("div", { class: "tagwhy small" }, o.tag_why), srText(r), planLine(r)),
         pathChart(r)));
   }
   function viewAll() {

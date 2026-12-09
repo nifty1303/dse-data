@@ -146,9 +146,11 @@
     return h("div", { class: "levels", title: "Resistance / support: swing highs (lows) of the last year within 3% of the nearest one above (below) the price; touches = how many times it turned there. Breakout: close above the highest close of the previous 20 sessions on 2×+ the average turnover, closing in the upper half of the day's range. d = sessions." },
       ...rows.filter(Boolean));
   }
-  const RR_OPTS = [["Good", "Good"], ["Fair+", "Fair or better"], ["Fair", "Fair"], ["Wide stop", "Wide stop"]];
-  const rrOk = (r, f) => { const l = r.s.plan && r.s.plan.rr_label; return !f || (f === "Fair+" ? l === "Good" || l === "Fair" : l === f); };
-  const rrStat = o => o.plan && o.plan.rr != null ? h("div", { class: "stat", title: "Take-profit distance ÷ stop distance" },
+  // Reward : risk describes a buy trade, so Sell shares (no buy plan) have none.
+  const RR_OPTS = [["Good", "Good only (1.2 : 1 or more)"], ["Fair+", "Good or Fair (0.7 : 1 or more)"], ["Wide stop", "Wide stop only (under 0.7 : 1)"]];
+  const rrPlan = r => r.s.verdict !== "Sell" && r.s.plan && r.s.plan.rr != null ? r.s.plan : null;
+  const rrOk = (r, f) => { if (!f) return true; const p = rrPlan(r), l = p && p.rr_label; return f === "Fair+" ? l === "Good" || l === "Fair" : l === f; };
+  const rrStat = o => o.verdict !== "Sell" && o.plan && o.plan.rr != null ? h("div", { class: "stat", title: "Take-profit distance ÷ stop distance" },
     h("b", null, `${num(o.plan.rr, 1)} : 1`), h("span", { class: "rr rr-" + o.plan.rr_label.split(" ")[0].toLowerCase() }, o.plan.rr_label), h("span", null, "reward : risk")) : null;
   const pl = (label, value, sub, cls) => h("div", { class: "pl" }, h("span", null, label), h("b", null, value),
     sub ? h("small", { class: cls || "" }, sub) : null);
@@ -163,6 +165,7 @@
     if (o.verdict === "Sell") {
       return h("div", { class: "card plan-card" }, h("h3", null, "Trade plan"),
         h("p", null, h("b", null, "Avoid buying. "), `If you already hold ${r.sym}, consider selling, or at least exit if it closes at or below Tk ${num(p.stop)} (${spct(-p.risk_pct)}; ${p.stop_basis}).`),
+        h("p", { class: "small muted" }, "Reward : risk isn't shown for a Sell: the stop is more likely than the take-profit, so there is no buy trade to rate."),
         rationaleBlock(o));
     }
     const sz = sizing(r);
@@ -333,6 +336,7 @@
       && (!paidup || r.paidup === paidup) && rrOk(r, rr));
   }
   function pickList(side, sector, phase, paidup, rr) {
+    if (side !== "buy") rr = "";
     const by = side === "sell" ? "sscore" : "score";
     const pool = pickPool(sector, phase, paidup, rr);
     if (side === "volume") return pool.sort((a, b) => (b.vspike ?? -1) - (a.vspike ?? -1));   // every share, biggest spike first
@@ -460,7 +464,7 @@
     return box;
   }
   function viewTop() {
-    const s = S.summary, hz = HZ(), side = S.side, sector = S.sector, phase = S.phase || "", paidup = S.paidup || "", rr = S.rr || "";
+    const s = S.summary, hz = HZ(), side = S.side, sector = S.sector, phase = S.phase || "", paidup = S.paidup || "", rr = side === "buy" ? S.rr || "" : "";
     const list = pickList(side, sector, phase, paidup, rr);
     const phases = Object.keys(hz.phases || {}).sort((a, b) => hz.phases[b] - hz.phases[a]);
     const sectors = [...new Set(s.stocks.map(r => r.sector))].filter(x => !NON_SHARE.has(x)).sort();
@@ -469,7 +473,7 @@
     const vBtn = (v, label, cls) => h("button", { type: "button", class: "vbtn " + cls + ((S.volView || "today") === v ? " on" : ""),
       onclick: () => { S.volView = v; route(); } }, label);
     const vswitch = side === "volume" ? h("div", { class: "vswitch" }, vBtn("today", "📊 Today's spikes", "vb-today"), vBtn("study", "🔍 First-spike study", "vb-study")) : null;
-    const title = study ? "First-spike study" : `${side === "volume" ? `Volume spike: all ${list.length} shares` : `Top ${list.length} to ${side === "sell" ? "sell or avoid" : "buy"}`}${sector ? " in " + sector : ""}${phase ? " · " + phase.toLowerCase() : ""}${paidup ? " · " + paidup.toLowerCase() + " paid-up" : ""}${rr ? " · reward : risk " + rr.replace("+", " or better").toLowerCase() : ""}`;
+    const title = study ? "First-spike study" : `${side === "volume" ? `Volume spike: all ${list.length} shares` : `Top ${list.length} to ${side === "sell" ? "sell or avoid" : "buy"}`}${sector ? " in " + sector : ""}${phase ? " · " + phase.toLowerCase() : ""}${paidup ? " · " + paidup.toLowerCase() + " paid-up" : ""}${rr ? " · reward : risk " + { Good: "good", "Fair+": "good or fair", "Wide stop": "wide stop" }[rr] : ""}`;
     const sub = study ? "What happened after a share's first day of sudden volume, by its Buy / Neutral / Sell tag."
       : side === "volume"
       ? `Every share, biggest first, by today's turnover against its own average of the previous 7 sessions (days with no trades, such as record dates, are left out). ` +
@@ -494,9 +498,9 @@
         h("select", { "aria-label": "Paid-up capital", onchange: e => { S.paidup = e.target.value; route(); } },
           h("option", { value: "" }, "Any paid-up"), PAIDUP.map(x => h("option", { value: x, selected: paidup === x ? "" : null },
             `${x} paid-up (${PAIDUP_RANGE[x]}) · ${s.stocks.filter(r => r.paidup === x && !NON_SHARE.has(r.sector)).length}`))),
-        side === "volume" ? null : (() => {
-          const pool = pickPool(sector, phase, paidup, ""), want = side === "sell" ? "Sell" : "Buy";
-          const n = f => { const m = pool.filter(r => rrOk(r, f)); return `${m.length}, ${m.filter(r => r.s.verdict === want).length} ${want}`; };
+        side !== "buy" ? null : (() => {
+          const pool = pickPool(sector, phase, paidup, "").filter(r => r.s.verdict === "Buy");
+          const n = f => `${pool.filter(r => rrOk(r, f)).length} Buys`;
           return h("select", { "aria-label": "Reward : risk", onchange: e => { S.rr = e.target.value; route(); } },
             h("option", { value: "" }, `Any reward : risk (${n("")})`),
             RR_OPTS.map(([v, l]) => h("option", { value: v, selected: rr === v ? "" : null }, `${l} (${n(v)})`)));
@@ -554,8 +558,8 @@
     ["brk", "Breakout", r => !r.brk || r.brk.state === "none" ? "–" : r.brk.state === "today" ? `Today ${num(r.brk.valx, 1)}×` : "Holding",
       r => !r.brk ? 0 : r.brk.state === "today" ? 2 + (r.brk.valx || 0) / 100 : r.brk.state === "recent" ? 1 : 0, "r"],
     ["res", "To resistance", r => r.res ? `${spct(r.res.dist)} (${r.res.touches})` : "clear", r => r.res ? r.res.dist : 0.3, "r"],
-    ["rr", "Reward : risk", r => r.s.plan && r.s.plan.rr != null ? h("span", null, `${num(r.s.plan.rr, 1)} `,
-      h("span", { class: "rr rr-" + r.s.plan.rr_label.split(" ")[0].toLowerCase() }, r.s.plan.rr_label)) : "–", r => r.s.plan ? r.s.plan.rr : null, "r"],
+    ["rr", "Reward : risk", r => { const p = rrPlan(r); return p ? h("span", null, `${num(p.rr, 1)} `,
+      h("span", { class: "rr rr-" + p.rr_label.split(" ")[0].toLowerCase() }, p.rr_label)) : "–"; }, r => { const p = rrPlan(r); return p ? p.rr : null; }, "r"],
     ["conf", "Confidence", r => r.s.conf, r => r.s.conf, "r"],
     ["band", "2-yr range", r => pct(r.band), r => r.band, "r"],
     ["type", "Type", r => r.type, r => r.type],

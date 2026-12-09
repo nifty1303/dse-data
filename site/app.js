@@ -402,63 +402,107 @@
         count),
       box);
   }
-  // ---------- First-spike study: first-day volume spikes bought next open, sold at the best price within the month
+  // ---------- Volume-spike study: heavy volume with a 5%+ rise or fall; 1st day vs 2 days in a row, and what followed
   function spikeStudy() {
     const box = h("div", null, h("div", { class: "empty small" }, "Loading the study…"));
+    const HZN = { r1: "Next session", r5: "1 week (5 sessions)", r10: "2 weeks (10)", r20: "1 month (20)" };
+    const SMALL = 30;
     const draw = () => {
       const X = S.spikes, R = X.rules;
       box.textContent = "";
-      if (!X.days.length) { box.appendChild(h("div", { class: "note" }, "No spike events old enough to judge yet.")); return; }
-      const basis = S.spBasis || "all", tagF = S.spTag || "All";
-      const TAGC = { All: "--s5x", Buy: "buy", Neutral: "neu", Sell: "sell" };
-      const cardFor = t => {
-        const st = t[basis];
-        const big = st.n ? spct(st.avg_best, 1) : "–";
-        return h("div", { class: "card sstudy-card t-" + TAGC[t.tag] + (tagF === t.tag ? " on" : ""), role: "button", tabindex: 0,
-          onclick: () => { S.spTag = t.tag; draw(); }, onkeydown: e => e.key === "Enter" && (S.spTag = t.tag, draw()) },
-          h("div", { class: "ss-head" }, t.tag === "All" ? h("b", null, "All spikes") : badge(t.tag), h("span", { class: "small muted" }, `${st.n || 0} events`)),
-          h("div", { class: "ss-big " + (st.n ? (st.avg_best >= 0 ? "up" : "down") : "") }, big),
-          h("div", { class: "small muted" }, "average best price within the window"),
-          st.n ? h("table", { class: "ss-tbl" }, h("tbody", null,
-            [["Median best", spct(st.med_best, 1)], ["Reached +5%", pct(st.hit5)], ["Reached +10%", pct(st.hit10)], ["Reached +20%", pct(st.hit20)],
-             ["Days to best (avg)", num(st.avg_days, 1)], ["Sold at window end", spct(st.avg_end, 1)], ["Up at window end", pct(st.end_up)],
-             ["Worst dip (avg)", spct(st.avg_worst, 1)]].map(([k, v]) => h("tr", { style: "cursor:inherit" }, h("td", null, k), h("td", { class: "r" }, h("b", null, v)))))) : null);
+      if (!X.periods || !X.periods.all) { box.appendChild(h("div", { class: "note" }, "The study is being rebuilt. Please refresh after the next site update.")); return; }
+      const side = S.spSide || "up", per = S.spPer || "recent", kindF = S.spKind || "all";
+      const P = X.periods[per], G = P[side], B = P.base, up = side === "up";
+      const mv = pct(R.move);
+      const seg = (cur, v, l, key) => h("button", { class: cur === v ? "on" : "", onclick: () => { S[key] = v; draw(); } }, l);
+      const cl = x => (x == null ? "" : x >= 0 ? "up" : "down");
+      const md = (st, k) => st[k] && st[k].n ? st[k].med : null;
+      const vsBase = (st, k) => { const a = md(st, k), b = md(B, k); return a == null || b == null ? null : a - b; };
+      const pts = x => (x == null ? "–" : (x >= 0 ? "+" : "−") + Math.abs(x * 100).toFixed(1) + " pts");
+
+      // One study card: 1st day or 2 in a row
+      const card = (kind, title, sub) => {
+        const st = G[kind];
+        if (!st || !st.n) return h("div", { class: "card ss2-card" }, h("h3", null, title), h("div", { class: "empty small" }, "No events in this period."));
+        const m20 = md(st, "r20"), w = st.win;
+        const row = (k, v, cls, title) => h("tr", { style: "cursor:inherit", title }, h("td", null, k), ...v.map((x, i) => h("td", { class: "r " + (cls ? cls[i] || "" : "") }, x)));
+        return h("div", { class: "card ss2-card k-" + kind },
+          h("div", { class: "ss-head" }, h("h3", { style: "margin:0" }, title), h("span", { class: "small muted" }, `${st.n.toLocaleString()} events`)),
+          h("div", { class: "small muted" }, sub),
+          st.n < SMALL ? h("div", { class: "note small", style: "margin:8px 0 0;padding:6px 10px" }, `Only ${st.n} events: too few to rely on; read it as a hint.`) : null,
+          h("div", { class: "ss2-big" },
+            h("div", null, h("b", { class: cl(m20) }, spct(m20, 1)), h("span", { class: "small muted" }, "typical (median) result after 1 month")),
+            h("div", null, h("b", null, pct(st.r20.up)), h("span", { class: "small muted" }, "were higher after 1 month")),
+            h("div", null, h("b", { class: cl(vsBase(st, "r20")) }, pts(vsBase(st, "r20"))), h("span", { class: "small muted" }, "vs any share on any day"))),
+          h("table", { class: "ss-tbl ss2-tbl" },
+            h("thead", null, h("tr", null, h("th", null, "Bought next open, then…"), h("th", { class: "r" }, "Median"), h("th", { class: "r" }, "Average"),
+              h("th", { class: "r" }, "Higher"), h("th", { class: "r", title: "Median of every share on every day, same period" }, "Any day"))),
+            h("tbody", null,
+              row("Next-morning gap", [spct(st.gap, 1), "", "", ""], [cl(st.gap)], "Next session's open vs the spike day's close (average)"),
+              ["r1", "r5", "r10", "r20"].map(k => row(HZN[k], [spct(st[k].med, 1), spct(st[k].avg, 1), pct(st[k].up), spct(B[k] && B[k].med, 1)],
+                [cl(st[k].med), "muted", "", "muted"])),
+              h("tr", { class: "ss2-sep" }, h("td", { colspan: 5 }, `Within the next ${R.window} sessions`)),
+              row("Rose to +5% at some point", [pct(w.hit5), "", "", pct(B.win.hit5)], ["up", "", "", "muted"]),
+              row("Rose to +10%", [pct(w.hit10), "", "", pct(B.win.hit10)], ["up", "", "", "muted"]),
+              row("Fell to −5% at some point", [pct(w.fall5), "", "", pct(B.win.fall5)], ["down", "", "", "muted"]),
+              row("Fell to −10%", [pct(w.fall10), "", "", pct(B.win.fall10)], ["down", "", "", "muted"]),
+              row("Highest high (average)", [spct(w.best, 1), "", "", spct(B.win.best, 1)], ["up", "", "", "muted"]),
+              row("Lowest low (average)", [spct(w.worst, 1), "", "", spct(B.win.worst, 1)], ["down", "", "", "muted"]))));
       };
-      const basisBtn = (v, l) => h("button", { class: basis === v ? "on" : "", onclick: () => { S.spBasis = v; draw(); } }, l);
+
+      // Plain-language findings, worked out from the numbers
+      const say = [];
+      const f = G.first, d = G.double;
+      const word = x => (x == null ? "" : x > 0.005 ? "better than" : x < -0.005 ? "worse than" : "about the same as");
+      if (f && f.n) say.push(h("li", null, h("b", null, "1st day: "),
+        `bought at the next open, the typical share was ${spct(md(f, "r20"), 1)} a month later (${pct(f.r20.up)} higher), ` +
+        `${word(vsBase(f, "r20"))} a random share on a random day (${spct(md(B, "r20"), 1)}). It opened ${spct(f.gap, 1)} on average the next morning.`));
+      if (d && d.n) say.push(h("li", null, h("b", null, "2 days in a row: "),
+        `the typical share was ${spct(md(d, "r20"), 1)} a month later (${pct(d.r20.up)} higher), ${word(vsBase(d, "r20"))} a random day` +
+        `${md(f, "r20") != null ? `, and ${word(md(d, "r20") - md(f, "r20"))} a single 1st day` : ""}. ` +
+        `It swung more: ${pct(d.win.hit10)} rose to +10% and ${pct(d.win.fall10)} fell to −10% at some point.` +
+        (d.n < SMALL ? ` Only ${d.n} events, so treat this as a hint.` : "")));
+      if (G.continued != null) say.push(h("li", null, h("b", null, "How often a 2nd day follows: "),
+        `after a 1st day, the very next session was another ${up ? "+" : "−"}${mv} heavy-volume day ${pct(G.continued)} of the time.`));
+      if (f && f.n) say.push(h("li", null, h("b", null, "Averages vs medians: "),
+        `averages are pulled ${(f.r20.avg ?? 0) > (md(f, "r20") ?? 0) ? "up" : "down"} by a few big movers (often small, thinly traded shares), so the median is the fairer "typical" result.`));
+
+      const evs = X.events.filter(e => e.side === side && (kindF === "all" || e.kind === kindF));
+      const shown = evs.slice(0, S.spMore ? evs.length : 60);
       const evRow = e => h("tr", { onclick: () => go(e.symbol) },
-        h("td", null, String(e.rank)), h("td", null, h("b", null, e.symbol)), h("td", null, e.tag === "–" ? "–" : badge(e.tag)),
-        h("td", { class: "r" }, num(e.spike, 1) + "×"), h("td", { class: "r" }, "Tk " + num(e.turnover, e.turnover < 10 ? 2 : 1) + " mn"),
-        h("td", { class: "r " + (e.day_chg >= 0 ? "up" : "down") }, spct(e.day_chg)),
-        h("td", { class: "r" }, num(e.buy_price)), h("td", null, Charts.fmtDate(e.best_date)),
-        h("td", { class: "r g" }, num(e.best_price)), h("td", { class: "r " + (e.best_ret >= 0 ? "up" : "down") }, h("b", null, spct(e.best_ret, 1))),
-        h("td", { class: "r" }, String(e.days_to_best)), h("td", { class: "r " + (e.end_ret >= 0 ? "up" : "down") }, spct(e.end_ret, 1)),
-        h("td", { class: "r rd" }, spct(e.worst_ret, 1)));
-      const days = X.days.map(d => ({ ...d, ev: d.events.filter(e => (tagF === "All" || e.tag === tagF) && (basis === "all" || e.status === "closed")) }))
-        .filter(d => d.ev.length);
+        h("td", null, Charts.fmtDate(e.date)), h("td", null, h("b", null, e.symbol)), h("td", null, e.tag === "–" ? "–" : badge(e.tag)),
+        h("td", null, h("span", { class: "sk sk-" + e.kind }, e.kind === "first" ? "1st day" : "2 in a row")),
+        h("td", { class: "r " + cl(e.day_chg) }, spct(e.day_chg, 1)), h("td", { class: "r" }, num(e.spike, 1) + "×"),
+        h("td", { class: "r" }, num(e.buy_price)), h("td", { class: "r " + cl(e.gap) }, spct(e.gap, 1)),
+        h("td", { class: "r " + cl(e.r5) }, spct(e.r5, 1)), h("td", { class: "r " + cl(e.r20) }, spct(e.r20, 1)),
+        h("td", { class: "r up" }, spct(e.best, 1)), h("td", { class: "r down" }, spct(e.worst, 1)));
+
       box.append(
         h("div", { class: "sstudy-intro" },
-          h("p", { style: "margin:0" }, `Every day from ${Charts.fmtDate(X.first)} to ${Charts.fmtDate(X.last)}: the ${R.top_n} biggest `, h("b", null, "first-day"),
-            ` volume spikes (turnover ${R.spike_x}×+ its average of the previous ${R.spike_days} sessions while the day before wasn't a spike). ` +
-            `Bought at the next session's opening price, sold at the best day's high from day ${R.min_hold} after buying to one month later ` +
-            `(day ${R.min_hold} to day ${R.buffer} if the month isn't over yet). Split by the share's tag on the spike day. Commission is not counted.`),
-          h("p", { class: "small", style: "margin:8px 0 0" }, h("b", null, "Best price is hindsight: "),
-            "nobody sells exactly at the top, so read it as the room the share gave you. \"Sold at window end\" is the plain result of holding to the end.")),
+          h("p", { style: "margin:0" }, "A ", h("b", null, "spike day"),
+            ` is a day when a share's turnover was ${R.spike_x}×+ its average of the previous ${R.spike_days} sessions and its price closed ${mv}+ up or down. ` +
+            `Each event is bought at the next session's opening price; then we look at the close after 1, 5, 10 and 20 sessions, and the highest high and lowest low within ${R.window} sessions. ` +
+            `"Any day" is the same measured for every share on every day, so you can see whether the spike adds anything. ` +
+            `All prices since ${Charts.fmtDate(X.first)}, corrected for bonus shares and dividends; commission not counted.`)),
         h("div", { class: "filters", style: "margin-top:12px" },
-          h("div", { class: "seg" }, basisBtn("all", "All events"), basisBtn("closed", "Finished months only"))),
-        h("div", { class: "grid sstudy-grid" }, X.by_tag.map(cardFor)),
-        h("h2", null, `Day by day${tagF === "All" ? "" : " · " + tagF + " only"}`),
-        h("p", { class: "sub" }, "Newest first. Tap a card above to show one tag only; click a share for its page."),
-        days.length ? h("div", null, days.map((d, i) => h("details", { class: "card pday sday", open: i === 0 ? "" : null },
-          h("summary", null, h("span", { class: "pd-date" }, Charts.fmtDate(d.date)),
-            h("span", { class: "pd-syms" }, d.ev.map(e => e.symbol).join(" · ")),
-            h("span", { class: "pd-pl" }, d.status === "open" ? h("span", { class: "small muted" }, "15-day · ") : null,
-              h("span", { class: "small muted" }, "avg best "), h("span", { class: d.avg_best >= 0 ? "up" : "down" }, spct(d.ev.reduce((a, e) => a + e.best_ret, 0) / d.ev.length, 1)))),
-          h("div", { class: "tbl-wrap" }, h("table", null,
-            h("thead", null, h("tr", null, ["#", "Share", "Tag", "Spike", "Turnover", "Day move", "Bought (open)", "Best day", "Best price", "Best", "Days", "At end", "Worst dip"]
-              .map((c, j) => h("th", { class: [3, 4, 5, 6, 8, 9, 10, 11, 12].includes(j) ? "r" : "" }, c)))),
-            h("tbody", null, d.ev.map(evRow)))))))
-          : h("div", { class: "empty" }, "No events for this choice."),
-        h("p", { class: "small muted", style: "margin-top:6px" }, "Prices are corrected for bonus shares and dividends. Every event is in data/spike_study.csv in the repository."));
+          h("div", { class: "seg ss2-side" }, seg(side, "up", `▲ Up ${mv}+ on heavy volume`, "spSide"), seg(side, "down", `▼ Down ${mv}+ on heavy volume`, "spSide")),
+          h("div", { class: "seg" }, seg(per, "recent", "Last 6 months", "spPer"), seg(per, "all", `All (since ${Charts.fmtDate(X.first)})`, "spPer"))),
+        h("div", { class: "card ss2-find " + (up ? "s-up" : "s-down") },
+          h("h3", { style: "margin-top:0" }, `${up ? "Up" : "Down"} ${mv}+ on heavy volume: what followed`, h("span", { class: "small muted" }, per === "recent" ? ` · since ${Charts.fmtDate(X.recent_from)}` : " · all history")),
+          h("ul", { class: "why" }, say)),
+        h("div", { class: "grid two", style: "margin-top:12px" },
+          card("first", "Study 1 · 1st day", `The first ${up ? "rise" : "fall"} of ${mv}+ on heavy volume (the session before wasn't one).`),
+          card("double", "Study 2 · 2 days in a row", `The second ${up ? "rise" : "fall"} of ${mv}+ on heavy volume in a row (counted on day 2).`)),
+        h("h2", null, `Recent events · ${up ? "up" : "down"} ${mv}+`),
+        h("p", { class: "sub" }, `Every event in the last 40 sessions, newest first. Results fill in as days pass ("–" = not yet); today's spikes join tomorrow, once there is a next open to buy at (see Today's spikes for them now). Click a share for its page.`),
+        h("div", { class: "filters" }, h("div", { class: "seg" }, seg(kindF, "all", "All", "spKind"), seg(kindF, "first", "1st day", "spKind"), seg(kindF, "double", "2 in a row", "spKind")),
+          h("span", { class: "muted small" }, `${evs.length} events`)),
+        evs.length ? h("div", { class: "tbl-wrap" }, h("table", null,
+          h("thead", null, h("tr", null, ["Date", "Share", "Tag", "Study", "Day move", "Volume", "Bought (next open)", "Gap", "1 week", "1 month", "Highest", "Lowest"]
+            .map((c, j) => h("th", { class: j >= 4 ? "r" : "" }, c)))),
+          h("tbody", null, shown.map(evRow)))) : h("div", { class: "empty" }, "No events for this choice."),
+        evs.length > shown.length ? h("button", { class: "chip", style: "margin-top:8px", onclick: () => { S.spMore = true; draw(); } }, `Show all ${evs.length}`) : null,
+        h("p", { class: "small muted", style: "margin-top:6px" }, "Every event since the start of the price history is in data/spike_study.csv in the repository."));
     };
     if (S.spikes) draw();
     else fetch("data/spikes.json", { cache: "no-cache" }).then(r => { if (!r.ok) throw 0; return r.json(); })
@@ -475,9 +519,9 @@
     const study = side === "volume" && S.volView === "study";
     const vBtn = (v, label, cls) => h("button", { type: "button", class: "vbtn " + cls + ((S.volView || "today") === v ? " on" : ""),
       onclick: () => { S.volView = v; route(); } }, label);
-    const vswitch = side === "volume" ? h("div", { class: "vswitch" }, vBtn("today", "📊 Today's spikes", "vb-today"), vBtn("study", "🔍 First-spike study", "vb-study")) : null;
-    const title = study ? "First-spike study" : `${side === "volume" ? `Volume spike: all ${list.length} shares` : `Top ${list.length} to ${side === "sell" ? "sell or avoid" : "buy"}`}${sector ? " in " + sector : ""}${phase ? " · " + phase.toLowerCase() : ""}${paidup ? " · " + paidup.toLowerCase() + " paid-up" : ""}${rr ? " · reward : risk " + { Good: "good", "Fair+": "good or fair", "Wide stop": "wide stop" }[rr] : ""}`;
-    const sub = study ? "What happened after a share's first day of sudden volume, by its Buy / Neutral / Sell tag."
+    const vswitch = side === "volume" ? h("div", { class: "vswitch" }, vBtn("today", "📊 Today's spikes", "vb-today"), vBtn("study", "🔍 Spike study", "vb-study")) : null;
+    const title = study ? "Volume-spike study" : `${side === "volume" ? `Volume spike: all ${list.length} shares` : `Top ${list.length} to ${side === "sell" ? "sell or avoid" : "buy"}`}${sector ? " in " + sector : ""}${phase ? " · " + phase.toLowerCase() : ""}${paidup ? " · " + paidup.toLowerCase() + " paid-up" : ""}${rr ? " · reward : risk " + { Good: "good", "Fair+": "good or fair", "Wide stop": "wide stop" }[rr] : ""}`;
+    const sub = study ? "What happened after heavy volume with a 5%+ rise, and after heavy volume with a 5%+ fall: on the 1st such day, and after 2 such days in a row."
       : side === "volume"
       ? `Every share, biggest first, by today's turnover against its own average of the previous 7 sessions (days with no trades, such as record dates, are left out). ` +
         `"1st day" marks a fresh spike: 2×+ today while yesterday was under 2×, so the move is just starting; "Yesterday" shows yesterday's spike the same way. A sudden jump in volume often means something is going on: news, accumulation, or an operator move. It is not a buy signal on its own; check the tag and the share's page.`

@@ -435,3 +435,17 @@ nav.tabs a.nav-season.on { background: var(--season); color: #fff; }
 .lv-t.strong { color: var(--ink); font-weight: 600; }
 .lv-t.strong .dots { color: var(--ink); }
 .lv-n { color: var(--muted); font-size: 12px; margin-top: 1px; line-height: 1.35; }
+/* volume-spike study (up / down, 1st day vs 2 in a row) */
+.ss2-card { border-top: 4px solid var(--study); }
+.ss2-card.k-double { border-top-color: #c026d3; }
+.ss2-big { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin: 12px 0 4px; }
+.ss2-big > div { display: flex; flex-direction: column; gap: 2px; }
+.ss2-big b { font-size: 24px; font-weight: 800; }
+.ss2-tbl th { font-size: 12px; font-weight: 600; color: var(--muted, #888); padding: 4px 0; border: 0; }
+.ss2-tbl td + td, .ss2-tbl th + th { padding-left: 8px; }
+.ss2-sep td { padding-top: 10px !important; font-size: 12px; font-weight: 700; color: var(--muted, #888); }
+.ss2-find { margin-top: 12px; border-left: 5px solid var(--study); }
+.ss2-find.s-up { border-left-color: var(--buy); } .ss2-find.s-down { border-left-color: var(--sell); }
+.sk { font-size: 11px; font-weight: 700; padding: 1px 7px; border-radius: 99px; white-space: nowrap; background: var(--study-wash); color: var(--study); }
+.sk-double { background: #c026d3; color: #fff; }
+@media (max-width: 640px) { .ss2-big { grid-template-columns: 1fr 1fr; } }

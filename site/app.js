@@ -146,6 +146,10 @@
     return h("div", { class: "levels", title: "Resistance / support: swing highs (lows) of the last year within 3% of the nearest one above (below) the price; touches = how many times it turned there. Breakout: close above the highest close of the previous 20 sessions on 2×+ the average turnover, closing in the upper half of the day's range. d = sessions." },
       ...rows.filter(Boolean));
   }
+  const RR_OPTS = [["Good", "Good"], ["Fair+", "Fair or better"], ["Fair", "Fair"], ["Wide stop", "Wide stop"]];
+  const rrOk = (r, f) => { const l = r.s.plan && r.s.plan.rr_label; return !f || (f === "Fair+" ? l === "Good" || l === "Fair" : l === f); };
+  const rrStat = o => o.plan && o.plan.rr != null ? h("div", { class: "stat", title: "Take-profit distance ÷ stop distance" },
+    h("b", null, `${num(o.plan.rr, 1)} : 1`), h("span", { class: "rr rr-" + o.plan.rr_label.split(" ")[0].toLowerCase() }, o.plan.rr_label), h("span", null, "reward : risk")) : null;
   const pl = (label, value, sub, cls) => h("div", { class: "pl" }, h("span", null, label), h("b", null, value),
     sub ? h("small", { class: cls || "" }, sub) : null);
   function planLine(r) {
@@ -313,7 +317,7 @@
       expBlock(o, r),
       h("div", { class: "tagwhy small" }, o.tag_why),
       planLine(r),
-      h("div", { class: "nums" }, moveStat(o), confStat(o), stat("tagged for", o.tag_days >= 60 ? "60+ d" : `${o.tag_days}d`)),
+      h("div", { class: "nums" }, moveStat(o), confStat(o), stat("tagged for", o.tag_days >= 60 ? "60+ d" : `${o.tag_days}d`), rrStat(o)),
       lines.length ? h("ul", { class: "why" }, lines.map(t => h("li", null, t))) : null);
   }
   function miniRow(r) {
@@ -324,13 +328,16 @@
   }
 
   // ---------- Top picks
-  function pickList(side, sector, phase, paidup) {
+  function pickPool(sector, phase, paidup, rr) {
+    return S.summary.stocks.filter(r => !NON_SHARE.has(r.sector) && (!sector || r.sector === sector) && (!phase || r.s.phase === phase)
+      && (!paidup || r.paidup === paidup) && rrOk(r, rr));
+  }
+  function pickList(side, sector, phase, paidup, rr) {
     const by = side === "sell" ? "sscore" : "score";
-    const pool = S.summary.stocks.filter(r => !NON_SHARE.has(r.sector) && (!sector || r.sector === sector) && (!phase || r.s.phase === phase)
-      && (!paidup || r.paidup === paidup))
+    const pool = pickPool(sector, phase, paidup, rr);
     if (side === "volume") return pool.sort((a, b) => (b.vspike ?? -1) - (a.vspike ?? -1));   // every share, biggest spike first
     pool.sort((a, b) => b.s[by] - a.s[by]);
-    if (sector || phase || paidup) return pool.slice(0, 20);
+    if (sector || phase || paidup || rr) return pool.slice(0, 20);
     const out = [], count = {};
     for (const r of pool) {                       // at most 4 per sector when showing all sectors
       if (out.length >= 20) break;
@@ -453,8 +460,8 @@
     return box;
   }
   function viewTop() {
-    const s = S.summary, hz = HZ(), side = S.side, sector = S.sector, phase = S.phase || "", paidup = S.paidup || "";
-    const list = pickList(side, sector, phase, paidup);
+    const s = S.summary, hz = HZ(), side = S.side, sector = S.sector, phase = S.phase || "", paidup = S.paidup || "", rr = S.rr || "";
+    const list = pickList(side, sector, phase, paidup, rr);
     const phases = Object.keys(hz.phases || {}).sort((a, b) => hz.phases[b] - hz.phases[a]);
     const sectors = [...new Set(s.stocks.map(r => r.sector))].filter(x => !NON_SHARE.has(x)).sort();
     const sideBtn = (v, label) => h("button", { class: (side === v ? "on" : "") + (v === "volume" ? " seg-vol" : ""), onclick: () => { S.side = v; route(); } }, label);
@@ -462,7 +469,7 @@
     const vBtn = (v, label, cls) => h("button", { type: "button", class: "vbtn " + cls + ((S.volView || "today") === v ? " on" : ""),
       onclick: () => { S.volView = v; route(); } }, label);
     const vswitch = side === "volume" ? h("div", { class: "vswitch" }, vBtn("today", "📊 Today's spikes", "vb-today"), vBtn("study", "🔍 First-spike study", "vb-study")) : null;
-    const title = study ? "First-spike study" : `${side === "volume" ? `Volume spike: all ${list.length} shares` : `Top ${list.length} to ${side === "sell" ? "sell or avoid" : "buy"}`}${sector ? " in " + sector : ""}${phase ? " · " + phase.toLowerCase() : ""}${paidup ? " · " + paidup.toLowerCase() + " paid-up" : ""}`;
+    const title = study ? "First-spike study" : `${side === "volume" ? `Volume spike: all ${list.length} shares` : `Top ${list.length} to ${side === "sell" ? "sell or avoid" : "buy"}`}${sector ? " in " + sector : ""}${phase ? " · " + phase.toLowerCase() : ""}${paidup ? " · " + paidup.toLowerCase() + " paid-up" : ""}${rr ? " · reward : risk " + rr.replace("+", " or better").toLowerCase() : ""}`;
     const sub = study ? "What happened after a share's first day of sudden volume, by its Buy / Neutral / Sell tag."
       : side === "volume"
       ? `Every share, biggest first, by today's turnover against its own average of the previous 7 sessions (days with no trades, such as record dates, are left out). ` +
@@ -470,7 +477,7 @@
       : side === "sell"
       ? `Sell = more likely to hit its stop than its take-profit while not cheap, or stretched 20%+ above its usual price level without upside odds. Worst first.`
       : `Buy = take-profit first beats stop first by 15+ points, the price is below its usual level, the share is not Turning down or falling hard, a falling share shows a turn-up sign, and in a gloomy or overheated market it is doing better than the market.`;
-    const showExtras = side === "buy" && !sector && !phase && !paidup;
+    const showExtras = side === "buy" && !sector && !phase && !paidup && !rr;
     const wrongSide = side === "volume" ? 0 : list.filter(r => r.s.verdict !== (side === "buy" ? "Buy" : "Sell")).length;
     return h("div", null,
       moodBanner(s.mood),
@@ -486,7 +493,14 @@
           h("option", { value: "" }, "Any journey"), phases.map(x => h("option", { value: x, selected: phase === x ? "" : null }, `${PHASE_ICON[x] || ""} ${x} (${hz.phases[x]})`))),
         h("select", { "aria-label": "Paid-up capital", onchange: e => { S.paidup = e.target.value; route(); } },
           h("option", { value: "" }, "Any paid-up"), PAIDUP.map(x => h("option", { value: x, selected: paidup === x ? "" : null },
-            `${x} paid-up (${PAIDUP_RANGE[x]}) · ${s.stocks.filter(r => r.paidup === x && !NON_SHARE.has(r.sector)).length}`))))),
+            `${x} paid-up (${PAIDUP_RANGE[x]}) · ${s.stocks.filter(r => r.paidup === x && !NON_SHARE.has(r.sector)).length}`))),
+        side === "volume" ? null : (() => {
+          const pool = pickPool(sector, phase, paidup, ""), want = side === "sell" ? "Sell" : "Buy";
+          const n = f => { const m = pool.filter(r => rrOk(r, f)); return `${m.length}, ${m.filter(r => r.s.verdict === want).length} ${want}`; };
+          return h("select", { "aria-label": "Reward : risk", onchange: e => { S.rr = e.target.value; route(); } },
+            h("option", { value: "" }, `Any reward : risk (${n("")})`),
+            RR_OPTS.map(([v, l]) => h("option", { value: v, selected: rr === v ? "" : null }, `${l} (${n(v)})`)));
+        })())),
       vswitch,
       study ? null : dist(),
       side === "volume" ? null : timingTip(),
@@ -540,6 +554,8 @@
     ["brk", "Breakout", r => !r.brk || r.brk.state === "none" ? "–" : r.brk.state === "today" ? `Today ${num(r.brk.valx, 1)}×` : "Holding",
       r => !r.brk ? 0 : r.brk.state === "today" ? 2 + (r.brk.valx || 0) / 100 : r.brk.state === "recent" ? 1 : 0, "r"],
     ["res", "To resistance", r => r.res ? `${spct(r.res.dist)} (${r.res.touches})` : "clear", r => r.res ? r.res.dist : 0.3, "r"],
+    ["rr", "Reward : risk", r => r.s.plan && r.s.plan.rr != null ? h("span", null, `${num(r.s.plan.rr, 1)} `,
+      h("span", { class: "rr rr-" + r.s.plan.rr_label.split(" ")[0].toLowerCase() }, r.s.plan.rr_label)) : "–", r => r.s.plan ? r.s.plan.rr : null, "r"],
     ["conf", "Confidence", r => r.s.conf, r => r.s.conf, "r"],
     ["band", "2-yr range", r => pct(r.band), r => r.band, "r"],
     ["type", "Type", r => r.type, r => r.type],
@@ -577,7 +593,7 @@
           : results.appendChild(h("div", { class: "empty" }, `No share matches “${S.q}”`));
       }
       const col = COLS.find(c => c[0] === S.sort.key) || COLS[4];
-      const rows = s.stocks.filter(r => (!q || r.sym.includes(q)) && ["sector", "type", "cat", "paidup"].every(k => !f[k] || r[k] === f[k]))
+      const rows = s.stocks.filter(r => (!q || r.sym.includes(q)) && ["sector", "type", "cat", "paidup"].every(k => !f[k] || r[k] === f[k]) && rrOk(r, f.rr))
         .sort((a, b) => {
           const x = col[3](a), y = col[3](b);
           if (x == null) return 1; if (y == null) return -1;
@@ -601,7 +617,10 @@
       h("p", { class: "sub" }, "Start typing to see a share's 1-month verdict instantly. Every listed instrument is here; click any row for the full picture."),
       h("div", { class: "search" }, h("span", { class: "ico", "aria-hidden": "true" }, "⌕"), input),
       results,
-      h("div", { class: "filters" }, sel("sector", "sectors"), sel("type", "types"), sel("cat", "categories"), sel("paidup", "paid-up sizes"), count),
+      h("div", { class: "filters" }, sel("sector", "sectors"), sel("type", "types"), sel("cat", "categories"), sel("paidup", "paid-up sizes"),
+        h("select", { "aria-label": "Reward : risk", onchange: e => { f.rr = e.target.value; render(); } },
+          h("option", { value: "" }, "Any reward : risk"),
+          RR_OPTS.map(([v, l]) => h("option", { value: v, selected: f.rr === v ? "" : null }, `${l} (${s.stocks.filter(r => rrOk(r, v)).length})`))), count),
       box);
   }
 

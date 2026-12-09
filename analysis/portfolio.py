@@ -20,6 +20,7 @@ import pandas as pd
 
 # Tk 1,00,000 a day, split across the top N picks by rank.
 SETS = {
+    "top1": {1: 100000},
     "top3": {1: 40000, 2: 30000, 3: 30000},
     "top5": {i: 20000 for i in range(1, 6)},
     "top10": {i: 10000 for i in range(1, 11)},
@@ -30,7 +31,7 @@ MIN_HOLD_DAYS = 3     # the earliest sale is 3 calendar days after buying
 
 
 def build_all(sig, m):
-    """Every set (top 3 / 5 / 10) in one table, with a 'set' column."""
+    """Every set (top 1 / 3 / 5 / 10) in one table, with a 'set' column."""
     return pd.concat([build(sig, m, a).assign(set=k) for k, a in SETS.items()], ignore_index=True)
 
 

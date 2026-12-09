@@ -780,7 +780,7 @@
   }
 
   // ---------- Top-3 portfolio: what if the top 3 picks were bought every day and sold at the month's best price
-  const PSETS = [["top3", "Top 3", "--s1"], ["top5", "Top 5", "--s2"], ["top10", "Top 10", "--s3"]];
+  const PSETS_ALL = [["top1", "Top 1", "--s4"], ["top3", "Top 3", "--s1"], ["top5", "Top 5", "--s2"], ["top10", "Top 10", "--s3"]];
   async function viewPortfolio(arg) {
     if (!S.port) {
       const res = await fetch("data/portfolio.json", { cache: "no-cache" });
@@ -788,6 +788,7 @@
       S.port = await res.json();
     }
     if (!S.port.sets) return h("div", { class: "note" }, "The portfolio is being rebuilt. Please refresh in a few minutes.");
+    const PSETS = PSETS_ALL.filter(x => S.port.sets[x[0]]);   // only sets this build has
     const key = PSETS.some(x => x[0] === arg) ? arg : (S.pset || "top3");
     S.pset = key;
     const [, label, colorVar] = PSETS.find(x => x[0] === key);
@@ -805,7 +806,7 @@
         .map((c, i) => h("th", { class: i > 1 ? "r" : "" }, c)))),
       h("tbody", null, PSETS.map(([k, l, c]) => {
         const t = SRC[k].totals, am = Object.values(SRC[k].amounts);
-        const split = new Set(am).size === 1 ? `${bdt(am[0])} each` : am.map(a => Math.round(a / 1000) + "k").join(" / ");
+        const split = am.length === 1 ? "all on pick #1" : new Set(am).size === 1 ? `${bdt(am[0])} each` : am.map(a => Math.round(a / 1000) + "k").join(" / ");
         return h("tr", { class: k === key ? "pcur" : "", style: `--pc:var(${c})`, onclick: () => { location.hash = "#portfolio/" + k; } },
           h("td", null, h("span", { class: "pdot" }), h("b", null, l)), h("td", { class: "small" }, split),
           h("td", { class: "r" }, String(t.lots || 0)), h("td", { class: "r " + cls(t.profit) }, sbdt(t.profit)),
@@ -817,7 +818,7 @@
       segBtns];
     if (!P.days.length) return h("div", { class: "pview", style: `--pc:var(${colorVar})` }, head, h("div", { class: "note" }, "No saved picks yet."));
     const am = Object.values(P.amounts);
-    const amts = new Set(am).size === 1 ? `${bdt(am[0])} for each of the top ${n}` : `${am.map(a => bdt(a)).join(" / ")} for picks ${am.map((_, i) => "#" + (i + 1)).join(" / ")}`;
+    const amts = n === 1 ? `all of it on pick #1` : new Set(am).size === 1 ? `${bdt(am[0])} for each of the top ${n}` : `${am.map(a => bdt(a)).join(" / ")} for picks ${am.map((_, i) => "#" + (i + 1)).join(" / ")}`;
     const chart = h("div");
     const lotRow = r => h("tr", { onclick: () => go(r.symbol) },
       h("td", null, "#" + r.rank), h("td", null, h("b", null, r.symbol), " ", badge(r.verdict)),
@@ -854,13 +855,13 @@
         tile(`Open days (${T.buffer}-day best)`, sbdt(T.open_profit), `${T.open_days} days`, cls(T.open_profit)),
         tile("Cash needed", bdt(T.peak_cash), "most money in at once, re-using sale proceeds"),
         tile("Return on cash needed", spct(T.peak_ret, 1), "profit ÷ cash needed", cls(T.peak_ret))),
-      h("h2", null, "Top 3 vs Top 5 vs Top 10"),
+      h("h2", null, PSETS.map(x => x[1]).join(" vs ")),
       compare,
       h("h2", null, "Profit over time"),
-      h("p", { class: "sub" }, "Profit by each date, each lot counted on the day of its best price (for open days, the best from day 3 to day 15). All three portfolios, the selected one in bold."),
+      h("p", { class: "sub" }, `Profit by each date, each lot counted on the day of its best price (for open days, the best from day 3 to day 15). All ${PSETS.length} portfolios, the selected one in bold.`),
       chart,
       h("h2", null, "Day by day"),
-      h("p", { class: "sub" }, `Newest first. Open a day to see its ${n} lots; click a lot for the share's page. A new day is added once it is ${T.buffer} days old.`),
+      h("p", { class: "sub" }, `Newest first. Open a day to see its ${n === 1 ? "lot" : n + " lots"}; click a lot for the share's page. A new day is added once it is ${T.buffer} days old.`),
       P.days.map((d, i) => dayCard(d, i === 0)),
       h("p", { class: "small muted", style: "margin-top:6px" }, "Prices are corrected for bonus shares and dividends. The full lot-by-lot record is in data/portfolio.csv in the repository."));
     requestAnimationFrame(() => {

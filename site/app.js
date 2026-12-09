@@ -284,16 +284,19 @@
         md.warning ? h("div", null, md.warning) : null,
         h("details", null, h("summary", null, "Why"), h("ul", null, md.reasons.map(t => h("li", null, t))))));
   }
-  // Shown only when the next session is a Thursday and Sundays are still weak lately (see expected.thursday_stats).
+  // Shown when the next session is a Thursday, based on the last 3 Sundays only (see expected.thursday_stats).
   function timingTip() {
     const t = HZ().thursday;
-    if (!t || !t.show || !t.recent) return null;
-    const rc = t.recent;
+    if (!t || !t.show || !t.recent || !t.recent.days) return null;
+    const rc = t.recent, weak = rc.sunday < 0;
+    const each = rc.days.map(d => `${Charts.fmtDate(d.date)} ${spct(d.move, 2)}`).join(", ");
     return h("div", { class: "note", style: "margin-bottom:16px" },
       h("b", null, "Timing tip · tomorrow is Thursday: "),
-      `Sundays, the first session after DSE's Friday–Saturday weekend, have been weak lately: in the last ${rc.sessions} Sundays the average share moved ` +
-      `${spct(rc.sunday, 2)} (down on ${pct(rc.sunday_down)} of them; ${spct(rc.sunday_6m, 2)} over 6 months, ${spct(t.same_day.Sunday, 2)} over 2 years). ` +
-      "If you plan to buy at Thursday's close, waiting for Sunday has usually been a little cheaper. Over a full month the entry day makes little difference, so it doesn't change the verdicts.");
+      `Sundays, the first session after DSE's Friday–Saturday weekend, over the last ${rc.sessions} weekends: the average share moved ${each} ` +
+      `(average ${spct(rc.sunday, 2)}, down on ${rc.sunday_down} of ${rc.sessions}). ` +
+      (weak ? "If you plan to buy at Thursday's close, waiting for Sunday has lately been a little cheaper. "
+            : "Sundays have lately been up, so waiting for Sunday has not been cheaper; buying at Thursday's close is fine. ") +
+      "Only the last few weekends are used, as the market's mood changes fast. Over a full month the entry day makes little difference, so it doesn't change the verdicts.");
   }
   function dist() {
     const v = HZ().verdicts, total = ORDER.reduce((a, k) => a + (v[k] || 0), 0);

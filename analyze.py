@@ -33,7 +33,7 @@ from analysis import backtest, expected as E, features, model, pickrank, portfol
 SITE_DATA = "site/data"
 SIGNALS_CSV = "data/signals.csv"
 SIGNAL_COLS = ["date", "symbol", "horizon", "buy", "sell", "move", "direction", "exp", "hit", "phase", "conf", "verdict", "rank",
-               "price", "take_profit", "stop", "sell_by", "rank_old"]   # the plan as shown that day, so each call can be scored later
+               "price", "take_profit", "stop", "sell_by", "rank_old", "rank_new"]   # the plan as shown that day, so each call can be scored later
 SCORECARD_CSV = "data/scorecard.csv"
 PORTFOLIO_CSV = "data/portfolio.csv"
 SPIKES_CSV = "data/spike_study.csv"
@@ -81,14 +81,15 @@ def build_table(t, panel_day, goal, flat_avg):
 
 
 def apply_pick(t, pick):
-    """Order the Buys by pick_score (pickrank: trained on what past Buys really made) instead of lead.
-    rank_old keeps the lead order, so the live record can compare the two."""
+    """The site keeps the lead order (rank, rank_score). The pickrank order (trained on what past Buys really
+    made) is only saved alongside as rank_new, so the live record keeps comparing the two; rank_old = rank."""
     t = t.copy()
     t["rank_old"] = t["rank"]
     t["pick_score"] = pick.reindex(t.index)
     buy = (t["verdict"] == "Buy") & t["pick_score"].notna()
-    t.loc[buy, "rank_score"] = (t["tier"] + t["pick_score"].clip(0, 0.999) - RETEST_PENALTY * t["retest_failed"] + 1e-6 * t["conf"])[buy]
-    t["rank"] = t["rank_score"].rank(ascending=False, method="first").astype(int)
+    alt = t["rank_score"].copy()
+    alt[buy] = (t["tier"] + t["pick_score"].clip(0, 0.999) - RETEST_PENALTY * t["retest_failed"] + 1e-6 * t["conf"])[buy]
+    t["rank_new"] = alt.rank(ascending=False, method="first").astype(int)
     return t
 
 
@@ -364,7 +365,7 @@ def backfill_picks(sig, panel, models):
 def save_signals(tables, date, m, panel):
     parts = []
     for key, t in tables.items():
-        rec = t.reindex(columns=["buy", "sell", "move", "direction", "exp", "hit", "phase", "conf", "verdict", "rank", "rank_old"]).round(4)
+        rec = t.reindex(columns=["buy", "sell", "move", "direction", "exp", "hit", "phase", "conf", "verdict", "rank", "rank_old", "rank_new"]).round(4)
         price = m.raw_close.iloc[-1].reindex(t.index)
         rec["price"] = price
         rec["take_profit"] = price * (1 + t["target_dist"])

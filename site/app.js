@@ -1122,9 +1122,9 @@
     const [shown, setShown] = [S.tpDays || 30, n => { S.tpDays = n; route(); }];
     return h("div", null,
       h("h2", null, `Top ${T.n} Buys each day: old order vs new order`),
-      h("p", { class: "sub" }, "The Buy list is ordered by a model trained on how much past Buys really made (retrained every month on finished trades only); the old order was by lead. " +
+      h("p", { class: "sub" }, "The Buy list is ordered by lead (the old order). The new order, from a model trained on how much past Buys really made (retrained every month on finished trades only), is not shown on the pick pages but is saved every day and compared here. " +
         `Both orders' top ${T.n} are scored with the same rules on the same days, from ${Charts.fmtDate(T.first)} (the first day the model had enough finished trades to learn from). ` +
-        `The new order went live on ${live}. Days before that are filled in without using anything from later: from ${Charts.fmtDate(L.first_signal)} the site saved its calls, so the old order is what it really showed ` +
+        `Both orders are saved live from ${live}. Days before that are filled in without using anything from later: from ${Charts.fmtDate(L.first_signal)} the site saved its calls, so the old order is what it really showed ` +
         "and the new order is those saved calls scored by the model as it stood that day (backfilled); before that, both orders are rebuilt from the walk-forward odds and model (reconstructed). " +
         "Every trade is held at least 2 sessions (shares bought can't be sold before the 3rd session), then sold at the take-profit, the stop or the sell-by date."),
       h("div", { class: "tbl-wrap" }, h("table", null,
@@ -1495,7 +1495,7 @@
         h("li", null, h("b", null, "Why it matters: "), "on unseen days, shares with a +15 lead that were below their usual level did much better (about +0.9% per trade) than those above it (about +0.2%), and shares 20%+ above their usual level lost about 0.3% per trade."),
         h("li", null, h("b", null, "Honest check: "), "on unseen days, Buys reached their take-profit first about 60% of the time and hit their stop first about 17% (a random share: about 51% and 26%), about +1.8% per trade. Sells hit their stop first 29% of the time and made only about +0.6% per trade. Commission is not counted."),
         h("li", null, h("b", null, "Confidence (0–100): "), "history, liquidity, cycle regularity and how clear-cut the odds are. Junk shares are scaled down by a quarter, dead ones by half."),
-        h("li", null, h("b", null, "Ranking: "), "Buys first, ordered by a model trained on how much past Buys really made (it favours a farther take-profit, better odds and a price still under its usual level, and leans away from heavily traded and high-RSI shares; retrained every month on finished trades only); then Neutral, ordered by lead; at most 4 per sector when showing all sectors. The Live record page tracks the top 5 in this order and in the old lead order side by side.")),
+        h("li", null, h("b", null, "Ranking: "), "Buys first, then Neutral, each ordered by lead; a Buy whose breakout retest failed is moved down; at most 4 per sector when showing all sectors. A second order for the Buys, from a model trained on how much past Buys really made, is saved every day and compared with this one on the Live record page; it does not change the pick pages.")),
       h("h2", null, "Trade plans"),
       h("ul", null,
         h("li", null, h("b", null, "Buy zone: "), "from about one normal day's move below today's price to half a day's move above it. Buying above the zone is chasing."),

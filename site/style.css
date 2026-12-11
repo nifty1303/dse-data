@@ -252,6 +252,9 @@ tbody tr:hover td { background: var(--surface-2); }
 .chart .tt .d { color: var(--muted); margin-bottom: 2px; }
 .chart .tt .r { display: flex; align-items: center; gap: 6px; }
 .chart .tt .r b { font-variant-numeric: tabular-nums; }
+.chart .tt .r:not(.strong) b { font-weight: 500; }
+.chart .tt .r.strong { font-weight: 700; font-size: 13px; }
+.chart .tt .r.strong .ln { height: 3px; }
 .chart .tt .ln { width: 12px; height: 2px; border-radius: 1px; }
 .legend { display: flex; flex-wrap: wrap; gap: 14px; font-size: 12px; color: var(--ink-2); margin: 4px 0 8px; }
 .legend i { display: inline-block; width: 14px; height: 2px; vertical-align: 3px; margin-right: 5px; border-radius: 1px; }

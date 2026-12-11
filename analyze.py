@@ -28,7 +28,7 @@ import warnings
 import numpy as np
 import pandas as pd
 
-from analysis import backtest, expected as E, features, model, pickrank, portfolio, prep, report, scorecard, seasonal, spikes
+from analysis import backtest, expected as E, features, model, pickrank, portfolio, prep, report, scorecard, seasonal, spikes, volport
 
 SITE_DATA = "site/data"
 SIGNALS_CSV = "data/signals.csv"
@@ -37,6 +37,7 @@ SIGNAL_COLS = ["date", "symbol", "horizon", "buy", "sell", "move", "direction", 
 SCORECARD_CSV = "data/scorecard.csv"
 PORTFOLIO_CSV = "data/portfolio.csv"
 SPIKES_CSV = "data/spike_study.csv"
+VOLPORT_CSV = "data/volume_portfolio.csv"
 BUCKETS = ([-9, 0, 0.1, 0.2, 0.3, 9], ["Below 0 (stop more likely)", "0 to +10 pts", "+10 to +20 pts", "+20 to +30 pts", "+30 pts or more"])
 
 
@@ -304,6 +305,13 @@ def main():
     ev.to_csv(SPIKES_CSV, index=False)
     report._dump(spikes.summary(ev, m), f"{args.out}/spikes.json")
     log(f"first-spike study: {len(ev)} events")
+    vtrack = volport.build(sig, m, {d: t["verdict"] for d, t in tables_all.items()}, info["sector"], prep.NON_EQUITY)
+    vlots = volport.build_lots(vtrack)
+    vlots.to_csv(VOLPORT_CSV, index=False)
+    report._dump(volport.summary(vtrack, vlots, m), f"{args.out}/volport.json")
+    log(f"volume portfolio: {vtrack['date'].nunique() if len(vtrack) else 0} days tracked, {len(vlots)} lots")
+    if os.environ.get("VOLPORT_DUMP"):
+        pd.to_pickle({"sig": sig, "recon": {d: t["verdict"] for d, t in tables_all.items()}}, os.environ["VOLPORT_DUMP"])
     t = tables[key]
     print(t.sort_values("rank_score", ascending=False).head(8)[["hit", "stop_p", "stop_dist", "value", "phase", "verdict", "conf"]].round(3).to_string())
     print(t["verdict"].value_counts().to_string())

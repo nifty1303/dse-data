@@ -1113,6 +1113,13 @@
     const chip = p => h("span", { class: "small " + (p.status === "closed" ? OUTC[p.outcome] : "muted"), style: "margin-right:8px;white-space:nowrap",
       title: p.status === "closed" ? `${p.outcome} ${spct(p.result, 1)}` : `open, ${spct(p.now, 1)} so far` },
       p.symbol + (p.status === "closed" ? (p.outcome === "Take-profit" ? " ✓" : p.outcome === "Stop" ? " ✗" : " ·") : ""));
+    const total = ps => {                         // the day's picks, same money in each: average result (open ones at their latest close)
+      const v = ps.map(p => p.status === "closed" ? p.result : p.now).filter(x => x != null);
+      if (!v.length) return h("td", { class: "r muted" }, "–");
+      const t = v.reduce((a, b) => a + b, 0) / v.length, open = ps.filter(p => p.status !== "closed").length;
+      return h("td", { class: "r", style: "white-space:nowrap" }, h("b", { class: t >= 0 ? "up" : "down" }, spct(t, 2)),
+        open ? h("div", { class: "small muted" }, open === ps.length ? "open" : `${open} open`) : null);
+    };
     const live = T.start ? Charts.fmtDate(T.start) : "–";
     const rows = SRC.filter(([k]) => T.new[k] && T.new[k].days).flatMap(([k, name]) => ["new", "old"].map(o =>
       h("tr", { style: "cursor:default" + (k === "all" ? ";font-weight:600" : "") },
@@ -1142,12 +1149,14 @@
       T.days.length ? h("div", null,
         h("h3", null, "Day by day"),
         h("div", { class: "tbl-wrap" }, h("table", null,
-          h("thead", null, h("tr", null, ["Date", "New order top " + T.n, "Old order top " + T.n].map(c => h("th", null, c)))),
+          h("thead", null, h("tr", null, ["Date", "New order top " + T.n, "New total", "Old order top " + T.n, "Old total"].map((c, i) => h("th", { class: i === 2 || i === 4 ? "r" : "" }, c)))),
           h("tbody", null, T.days.slice(0, shown).map(d => h("tr", { style: "cursor:default" }, h("td", { style: "white-space:nowrap" }, Charts.fmtDate(d.date),
               d.source === "live" ? null : h("div", { class: "small muted" }, d.source)),
             h("td", null, d.new.length ? d.new.map(chip) : h("span", { class: "small muted" }, "–")),
-            h("td", null, d.old.map(chip))))))),
-        h("p", { class: "small muted" }, "✓ take-profit, ✗ stop, · sold at sell-by, grey = still open. ",
+            total(d.new),
+            h("td", null, d.old.map(chip)), total(d.old)))))),
+        h("p", { class: "small muted" }, "✓ take-profit, ✗ stop, · sold at sell-by, grey = still open. " +
+          "Total = profit or loss of the day's picks with the same amount in each (their average result); open picks count at their latest close, marked \"open\". ",
           shown < T.days.length ? h("button", { class: "chip", onclick: () => setShown(T.days.length) }, `Show all ${T.days.length} days`) : null)) : null);
   }
 

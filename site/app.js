@@ -473,7 +473,7 @@
       const segBtn = (v, label, sub) => h("button", { type: "button", class: win === v ? "on" : null, onclick: () => { S.fwin = v; draw(); } }, label, h("small", null, sub));
       const ins = rows.filter(([, v]) => v.net > 0).length;
       box.textContent = "";
-      box.append(
+      box.append(...[
         h("div", { class: "sf-head" },
           h("div", null, h("h2", null, "💸 Where money is flowing"),
             h("div", { class: "sf-headline" }, f.headline)),
@@ -520,7 +520,7 @@
             "Net money = in minus out; net % = net as a share of the sector's turnover. Share of market = the sector's slice of all trading, " +
             "against the same number of sessions before (a rising slice means money is moving toward it even in a quiet market). " +
             "Shares up / down and Avg price are over the window. Weeks run Sunday to Thursday. Click a sector for its daily flow and the shares behind it. " +
-            "This reads the mood; it is not a buy signal on its own.")));
+            "This reads the mood; it is not a buy signal on its own."))].filter(Boolean));
     };
     draw();
     return box;
@@ -773,8 +773,8 @@
     const showExtras = side === "buy" && !sector && !phase && !paidup && !rr && !fl;
     const wrongSide = side === "volume" ? 0 : list.filter(r => r.s.verdict !== (side === "buy" ? "Buy" : "Sell")).length;
     return h("div", null,
-      moodBanner(s.mood),
       sectorFlow(),
+      moodBanner(s.mood),
       searchBox(),
       h("div", { class: "page-head" },
         h("div", null, h("h1", null, title), h("p", { class: "sub", style: "margin:0" }, sub + (sector || side === "volume" ? "" : " At most 4 per sector.")))),
@@ -829,8 +829,8 @@
     const hz = HZ();
     const secs = Object.entries(hz.sectors).sort((a, b) => b[1].avg_exp - a[1].avg_exp);
     return h("div", null,
-      moodBanner(S.summary.mood),
       sectorFlow({ full: true }),
+      moodBanner(S.summary.mood),
       h("h1", null, "By sector"),
       h("p", { class: "sub" }, `Top 5 to buy and top 5 to sell in every sector for the 1-month plan (until ${SELLBY()}). Sectors are ordered by their average lead (take-profit chance minus stop chance).`),
       h("div", { class: "grid two" }, secs.map(([name, v]) => h("div", { class: "card" },

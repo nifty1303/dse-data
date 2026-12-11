@@ -468,6 +468,39 @@ def dynamic_target(c, vol, levels):
     return dist, basis.where(c.notna())
 
 
+MOOD_WINDOW = 500                      # ~2 years of sessions to rank against (at least 120)
+MOOD_WEIGHTS = {"trend": 0.30, "breadth": 0.30, "risers": 0.15, "week": 0.15, "volume": 0.10}
+MOOD_CUTS = [10, 25, 40, 60, 75, 90]    # score edges between the levels below
+MOOD_LEVELS = ["Hostile", "Weak", "Soft", "Neutral", "Firm", "Strong", "Hot"]
+MOOD_HYST = 3                           # the label changes only once the score is this far past an edge
+
+
+def _past_rank(x, window=MOOD_WINDOW, min_periods=120):
+    """0..1: share of the previous `window` sessions with a lower value (ties count half). Known on the day."""
+    def f(a):
+        v, h = a[-1], a[:-1]
+        h = h[~np.isnan(h)]
+        if np.isnan(v) or len(h) < min_periods - 1:
+            return np.nan
+        return ((h < v).sum() + 0.5 * (h == v).sum()) / len(h)
+    return x.rolling(window + 1, min_periods=min_periods).apply(f, raw=True)
+
+
+def mood_labels(score):
+    """Band the 0-100 mood into MOOD_LEVELS; keep the previous label until the score is MOOD_HYST past its edges."""
+    edges = [-np.inf] + MOOD_CUTS + [np.inf]
+    out, cur = [], None
+    for v in score:
+        if np.isnan(v):
+            out.append(None)
+            continue
+        new = int(np.searchsorted(MOOD_CUTS, v, side="right"))
+        if cur is None or (new != cur and not (edges[cur] - MOOD_HYST <= v <= edges[cur + 1] + MOOD_HYST)):
+            cur = new
+        out.append(MOOD_LEVELS[cur])
+    return pd.Series(out, index=score.index, dtype=object)
+
+
 def market_state(m, W, ret):
     eq = m.info.index[m.info["is_equity"] & ~m.info["is_fund"]]
     mk = m.index
@@ -487,12 +520,22 @@ def market_state(m, W, ret):
     df["near_high"] = (W["band60"][eq] > 0.8).mean(axis=1)
     df["up_count"], df["down_count"] = up, dn
     df["turnover"] = to
-    # -1 (hostile) .. +1 (friendly)
-    score = (np.tanh(df["mkt_ret20"].fillna(0) / 0.05) * 0.35
-             + (df["breadth"].fillna(0.5) - 0.5) * 2 * 0.30
-             + df["adv_dec5"] * 0.20
-             + np.tanh(df["turnover_trend"].fillna(0)) * np.sign(df["mkt_ret20"].fillna(0)) * 0.15)
-    df["mood"] = score.clip(-1, 1)
+    # Mood, 0 (worst) .. 100 (best): each input is ranked against its own last MOOD_WINDOW sessions,
+    # so every input uses its full range; the blend is ranked again ("better than X% of past days"),
+    # smoothed over 3 days, and banded into MOOD_LEVELS with a little hysteresis so it doesn't flicker.
+    parts = pd.DataFrame({
+        "trend": _past_rank(df["mkt_ret20"]),
+        "breadth": _past_rank(df["breadth"]),
+        "risers": _past_rank(df["adv_dec5"]),
+        "week": _past_rank(df["mkt_ret5"]),
+        "volume": _past_rank(df["turnover_trend"] * np.sign(df["mkt_ret20"])),
+    })
+    for k in parts:
+        df["mood_" + k] = parts[k] * 100
+    blend = sum(parts[k] * w for k, w in MOOD_WEIGHTS.items())
+    df["mood"] = (_past_rank(blend) * 100).ewm(span=3).mean()
+    df["mood_label"] = mood_labels(df["mood"])
+    df["mood_chg5"] = df["mood"] - df["mood"].shift(5)
     return df
 
 

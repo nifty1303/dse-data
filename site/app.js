@@ -275,14 +275,39 @@
     if (!d) return h("small", { class: "muted" }, "same");
     return h("small", { class: d > 0 ? "up" : "down" }, (d > 0 ? "▲" : "▼") + Math.abs(d));
   }
+  const MOOD_TONE = { Hostile: "crit", Weak: "warn", Soft: "warn", Neutral: "calm", Firm: "ok", Strong: "ok", Hot: "hot" };
   function moodBanner(md) {
-    const icon = { Friendly: "●", Neutral: "◐", Caution: "▲", Hostile: "■" }[md.label];
-    return h("div", { class: "mood " + md.label, role: "status" },
-      h("div", { class: "icon", "aria-hidden": "true" }, icon),
-      h("div", null,
-        h("div", { class: "label" }, "Market mood: " + md.label),
+    const levels = md.levels || ["Hostile", "Caution", "Neutral", "Friendly"];
+    const arrow = { improving: "↗ improving", slipping: "↘ slipping", steady: "→ steady" }[md.trend] || "";
+    const scale = h("div", { class: "mood-scale", "aria-hidden": "true" },
+      levels.map(l => h("span", { class: "lvl t-" + (MOOD_TONE[l] || "calm") + (l === md.label ? " on" : "") }, l)));
+    const chart = h("div", { class: "mood-chart" });
+    const hist = md.history;
+    const draw = () => {
+      if (chart.dataset.drawn || !hist || !hist.dates.length) return;
+      chart.dataset.drawn = "1";
+      Charts.line(chart, {
+        dates: hist.dates, height: 160, label: "Market mood, last year", yFormat: v => Math.round(v), rightPad: 12,
+        bands: (md.cuts || []).length ? [
+          { lo: hist.dates.map(() => 0), hi: hist.dates.map(() => md.cuts[1]), color: css("--sell"), opacity: 0.08, name: "Hostile / Weak" },
+          { lo: hist.dates.map(() => md.cuts[4]), hi: hist.dates.map(() => 100), color: css("--buy"), opacity: 0.08, name: "Strong / Hot" },
+        ] : [],
+        series: [{ name: "Mood", values: hist.mood, color: css("--accent"), fmt: v => v.toFixed(0) }],
+      });
+    };
+    const why = h("details", { ontoggle: (e) => e.target.open && requestAnimationFrame(draw) },
+      h("summary", null, "Why"),
+      md.parts ? h("div", { class: "mood-parts" }, md.parts.map(pt => h("div", { class: "part" },
+        h("span", null, pt.name), h("span", { class: "bar" }, h("i", { style: `width:${pt.score ?? 0}%` })), h("b", null, pt.score ?? "–")))) : null,
+      h("ul", null, md.reasons.map(t => h("li", null, t))),
+      hist && hist.dates.length ? h("div", null, h("div", { class: "small muted" }, "Mood over the last year (0 = worst, 100 = best of the last two years)"), chart) : null);
+    return h("div", { class: "mood t-" + (MOOD_TONE[md.label] || "calm"), role: "status" },
+      h("div", { class: "body" },
+        h("div", { class: "label" }, "Market mood: " + md.label,
+          md.score != null && md.levels ? h("span", { class: "score" }, ` · ${Math.round(md.score)}/100 ${arrow}`) : null),
+        md.levels ? scale : null,
         md.warning ? h("div", null, md.warning) : null,
-        h("details", null, h("summary", null, "Why"), h("ul", null, md.reasons.map(t => h("li", null, t))))));
+        why));
   }
   // Shown when the next session is a Thursday, based on the last 3 Sundays only (see expected.thursday_stats).
   function timingTip() {
@@ -1124,6 +1149,7 @@
       h("h2", null, "What the model looks at"),
       p("Cycle position, trend & momentum (returns, moving averages, RSI), money flow (volume vs normal, up-day vs down-day volume, trade size), liquidity, risk (volatility, circuit hits, drawdown), relative strength vs market and sector, fundamentals (category, holdings, reserves), junk pattern (volume spikes, circuit runs, pumps, small paid-up capital) and similar past setups in the same share."),
       p("Market mood is shown as a banner but is not fed to the model: with two years of history the model would learn what the market happened to do rather than which shares beat others."),
+      p("Mood levels: five market readings (4-week index move 30%, breadth 30%, risers vs fallers over 5 days 15%, 1-week index move 15%, turnover against its 6-month norm in the index's direction 10%) are each ranked against the last two years, blended, ranked again and smoothed over 3 days into a 0–100 score: better than that % of past sessions. Levels: Hostile (under 10), Weak (10–25), Soft (25–40), Neutral (40–60), Firm (60–75), Strong (75–90), Hot (90+). The level only changes once the score is 3 points past an edge, and the arrow shows the change over 5 sessions (±5 or more = improving / slipping). It is relative to the last two years, so it describes the market, not a forecast, and it does not change any Buy / Sell tag (those use breadth directly)."),
       h("h2", null, "Calendar effects"),
       p("Month-of-year effects, weekday effects (including Thursday, the last session before DSE's weekend) and a 2-year-cycle tilt were all tested as add-ons to the expected move. None made it more accurate on unseen periods, so they are shown for reference on the Track record page. The Sunday dip after the weekend appears as a timing tip."),
       h("h2", null, "How it stays honest"),

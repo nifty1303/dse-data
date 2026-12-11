@@ -254,13 +254,28 @@
   const PAIDUP = ["Very low", "Low", "Mid", "Large"];
   const PAIDUP_RANGE = { "Very low": "under Tk 10 crore", Low: "Tk 10–30 crore", Mid: "Tk 30–100 crore", Large: "over Tk 100 crore" };
   const cr = x => (x == null ? "–" : `Tk ${num(x, x < 10 ? 1 : 0)} cr`);
+  // Shown right beside the tag: the take-profit sits beyond a resistance zone, so the price must break it first
+  function needsBreak(r) {
+    const o = r.s || {}, z = r.res;
+    return z && (o.room === "tight" || o.room === "capped") ? z : null;
+  }
+  function breakFlag(r) {
+    const z = needsBreak(r);
+    if (!z) return null;
+    const o = r.s, c = o.verdict === "Buy" ? (HZ().room_check || {})[o.room] : null;
+    return h("span", { class: "breakflag" + (o.room === "tight" ? " tight" : ""),
+      title: `Resistance zone Tk ${num(z.lo)}–${num(z.hi)} (${z.touches} touch${z.touches === 1 ? "" : "es"}) sits before the take-profit ${spct(o.target_dist)}: ` +
+        `the price has to break through it first` + (o.room === "tight" ? ", and it is much closer than the floor below" : "") +
+        (c && c.n >= 100 ? `. Past Buys like this: ${pct(c.target)} take-profit, ${pct(c.stop)} stop (avg ${spct(c.gross)}).` : ".") },
+      `Must break Tk ${num(z.lo)} · ${spct(z.dist)}`);
+  }
   function brkTags(r) {
     const b = r.brk, z = r.res;
     return [b && b.state !== "none" ? h("span", { class: "tag brk", title: b.state === "today"
         ? `Closed above its 20-session high on ${num(b.valx, 1)}× its average turnover, in the upper half of the day's range`
         : `Broke out on heavy volume in the last 5 sessions and is holding above Tk ${num(b.level)}` },
         b.state === "today" ? `Volume breakout · ${num(b.valx, 1)}×` : "Breakout holding") : null,
-      z && z.near ? h("span", { class: "tag junk", title: `Resistance zone Tk ${num(z.lo)}–${num(z.hi)}, ${z.touches} touch(es) in the last year` },
+      z && z.near && !needsBreak(r) ? h("span", { class: "tag junk", title: `Resistance zone Tk ${num(z.lo)}–${num(z.hi)}, ${z.touches} touch(es) in the last year` },
         `Under resistance · ${spct(z.dist)}`) : null];
   }
   function tags(r) {
@@ -349,7 +364,7 @@
     return h("div", { class: "pick", tabindex: 0, onclick: () => go(r.sym), onkeydown: e => e.key === "Enter" && go(r.sym) },
       h("div", { class: "top" },
         h("div", { class: "rank" }, pos, move(o)),
-        h("div", { class: "name" }, h("div", null, h("span", { class: "sym" }, r.sym), " ", badge(o.verdict)),
+        h("div", { class: "name" }, h("div", null, h("span", { class: "sym" }, r.sym), " ", badge(o.verdict), " ", breakFlag(r)),
           h("div", { class: "meta" }, `${r.sector} · Category ${r.cat}`), h("div", null, phaseChip(o), " ", tags(r))),
         h("div", { class: "price" }, h("b", null, num(r.close)), h("span", { class: "small " + (r.chg >= 0 ? "up" : "down") }, spct(r.chg))),
         starBtn(r.sym)),
@@ -364,7 +379,7 @@
     const o = r.s;
     return h("div", { class: "mini", onclick: () => go(r.sym) },
       h("div", null, h("span", { class: "sym" }, r.sym), " ", h("span", { class: "muted small" }, `${num(r.close)} · TP ${pct(o.hit)} / stop ${pct(o.stop_p)} · ${o.phase}`)),
-      badge(o.verdict), bs(o));
+      h("div", null, badge(o.verdict), " ", breakFlag(r)), bs(o));
   }
 
   // ---------- Top picks
@@ -650,7 +665,7 @@
   function quickCard(r) {
     const o = r.s;
     return h("div", { class: "qcard", onclick: () => go(r.sym) },
-      h("div", { class: "head" }, h("div", null, h("b", { style: "font-size:16px" }, r.sym), " ", badge(o.verdict), " ",
+      h("div", { class: "head" }, h("div", null, h("b", { style: "font-size:16px" }, r.sym), " ", badge(o.verdict), " ", breakFlag(r), " ",
         h("span", { class: "muted small" }, `${r.sector} · Cat ${r.cat}`)),
         h("div", { class: "num", style: "display:flex;align-items:center;gap:8px" }, h("b", null, num(r.close)), h("span", { class: "small " + (r.chg >= 0 ? "up" : "down") }, spct(r.chg)), starBtn(r.sym))),
       h("div", { class: "qgrid" },
@@ -1215,7 +1230,7 @@
     const out = h("div", null,
       h("a", { class: "back", href: "#top", onclick: e => { if (history.length > 1) { e.preventDefault(); history.back(); } } }, "← Back"),
       h("div", { class: "hero" },
-        h("div", null, h("h1", null, d.sym, " ", starBtn(d.sym)), h("div", { class: "muted" }, `${d.sector} · Category ${d.cat}`), h("div", null, tags(d))),
+        h("div", null, h("h1", null, d.sym, " ", starBtn(d.sym)), h("div", { class: "muted" }, `${d.sector} · Category ${d.cat}`), h("div", null, breakFlag(d), " ", tags(d))),
         h("div", { style: "text-align:right" }, h("div", { class: "price num" }, num(d.close)), h("div", { class: d.chg >= 0 ? "up" : "down" }, spct(d.chg) + " today"))),
       h("div", { class: "grid two" },
         h("div", { class: "card decision" },

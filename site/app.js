@@ -460,6 +460,39 @@
       h("tbody", null, secs.map(s => h("tr", null, h("th", null, s), mp.sectors[s].net_pct.map(cell))))),
       h("div", { class: "small muted", style: "margin-top:6px" }, "Each cell: net money as % of the sector's turnover that week (weeks start Sunday). Green = more turnover on up days; red = on down days. Sorted by the 8-week average. A sector turning from red to green is money rotating in."));
   }
+  function rowBadges(name, win) {
+    const al = S.summary.flow.alerts;
+    if (!al || win !== "week") return null;
+    const kinds = new Set(al.items.filter(e => e.sector === name).map(e => e.kind));
+    return [kinds.has("surge") ? h("span", { class: "sf-badge b-surge" }, "⚡ Surge") : null,
+      kinds.has("new_top3") ? h("span", { class: "sf-badge b-new" }, "New top 3") : null,
+      kinds.has("jump") ? h("span", { class: "sf-badge b-new" }, "Jumped") : null,
+      kinds.has("fading") ? h("span", { class: "sf-badge b-fade" }, "Fading") : null];
+  }
+  function flowAlerts(f, redraw) {
+    const al = f.alerts;
+    if (!al || !al.items || !al.items.length) return null;
+    const open = name => { S.fwin = "week"; S.fall = true; S.fopen = name; redraw(); };
+    const nm = n => h("button", { type: "button", class: "linkbtn", onclick: () => open(n) }, h("b", null, n));
+    const mv = e => `#${e.prev} → #${e.rank}`;
+    const ICON = { surge: "⚡", new_top3: "🆕", jump: "🚀", fading: "📉", left_top3: "↘" };
+    const TITLE = { surge: "Sudden surge", new_top3: "New in top 3", jump: "Big jump", fading: "Leader fading", left_top3: "Dropped out of top 3" };
+    const text = e => e.kind === "surge" ? [nm(e.sector), `: turnover ${num(e.x, 1)}× its usual, ${pct(e.net_pct)} net in · ${mv(e)}`]
+      : e.kind === "new_top3" ? [nm(e.sector), ` · ${mv(e)} (last week)`]
+      : e.kind === "jump" ? [nm(e.sector), ` · ${mv(e)}, ${pct(e.net_pct)} net in`]
+      : e.kind === "fading" ? [nm(e.sector), e.streak1 >= 2 ? `: #1 for ${e.streak1} weeks` : `: in the top 3 for ${e.streak3} weeks`,
+          `, but net money per session is down ${pct(Math.abs(e.chg))} from last week · now #${e.rank}`]
+      : [nm(e.sector), ` · ${mv(e)}`];
+    const groups = {};
+    al.items.forEach(e => (groups[e.kind] = groups[e.kind] || []).push(e));
+    return h("div", { class: "sf-alerts" },
+      Object.entries(groups).map(([k, list]) => h("div", { class: "sf-alert a-" + k },
+        h("span", { class: "ai", "aria-hidden": "true" }, ICON[k]),
+        h("div", null, h("div", { class: "at" }, TITLE[k] + (list.length > 1 ? ` · ${list.length}` : "")),
+          h("div", { class: "ab" }, list.map((e, i) => [i ? h("br") : null, ...text(e)]).flat())))),
+      h("div", { class: "sf-alert-note small muted" }, `Week of ${Charts.fmtDate(al.week)} (${al.sessions} session${al.sessions === 1 ? "" : "s"} so far) vs last week, ranked by net money per session. ` +
+        "In the backtest these moves came with rising prices in the same week, but didn't predict the next weeks; see How this is measured."));
+  }
   function sectorFlow(opts = {}) {
     const f = S.summary.flow;
     if (!f || !f.week || !f.w3) return null;
@@ -483,6 +516,7 @@
               segBtn("week", "This week", span2(f.week.start, f.week.end)), segBtn("w3", "Last 3 weeks", span2(f.w3.start, f.w3.end))),
             h("select", { "aria-label": "Rank sectors by", onchange: e => { S.fsort = e.target.value; draw(); } },
               FSORT.map(([v, l]) => h("option", { value: v, selected: key === v ? "" : null }, "Rank by " + l.toLowerCase()))))),
+        flowAlerts(f, draw),
         h("div", { class: "sf-market" },
           h("div", { class: "stat" }, h("b", null, "Tk " + mn(mk.to)), h("span", null, `market turnover · ${spct(mk.to_chg, 0)} vs the ${w.sessions} sessions before`)),
           h("div", { class: "stat" }, h("b", { class: mk.net >= 0 ? "up" : "down" }, smn(mk.net)), h("span", null, `net · ${spct(mk.net_pct, 0)} of turnover on up days minus down days`)),
@@ -498,7 +532,9 @@
           const row = h("div", { class: "sf-row" + (open ? " open" : ""), tabindex: 0, role: "button", "aria-expanded": String(open),
             onclick: () => { S.fopen = open ? null : name; draw(); }, onkeydown: e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); S.fopen = open ? null : name; draw(); } } },
             h("span", { class: "sf-rank" }, i + 1),
-            h("span", { class: "sf-name" }, h("b", null, name), " ", h("span", { class: "sf-pill " + FLOW_TONE[v.label] }, v.label)),
+            h("span", { class: "sf-name" }, h("b", null, name), " ", h("span", { class: "sf-pill " + FLOW_TONE[v.label] }, v.label), " ", rowBadges(name, win),
+              win === "week" && f.alerts && f.alerts.sectors[name] ? h("small", { class: "sf-trail", title: "Rank by net money per session, last 6 weeks (this week last)" },
+                "Rank " + f.alerts.sectors[name].trail.map(x => "#" + x).join(" · ")) : null),
             h("span", { class: "sf-bar" }, h("span", { class: "axis" }),
               h("i", { class: v.net >= 0 ? "pos" : "neg", style: v.net >= 0 ? `left:50%;width:${wd}%` : `right:50%;width:${wd}%` }),
               h("em", { class: "num " + (v.net >= 0 ? "pos" : "neg"), style: v.net >= 0 ? `left:calc(50% + ${wd}% + 4px)` : `right:calc(50% + ${wd}% + 4px)` }, smn(v.net))),
@@ -529,6 +565,9 @@
             "the 3 sectors with the most money coming in over a week did about the same as the market afterwards (−0.1% next week, +0.5% next 2 weeks, not reliable). " +
             "The 3 sectors with the most money leaving lagged the market by 0.5% the next week and 0.6% over 2 weeks, in both halves of the test. " +
             "3-week flow, rising share of turnover and sectors flipping from outflow to inflow gave no edge; the sectors that had risen most over 3 weeks slightly lagged after. " +
+            "Week by week (Feb 2025 – Dec 2026): the #1 inflow sector beat the market by 1.9% in that same week (60% of its shares did better), then −0.1% the next week and −0.4% over 4 weeks. " +
+            "Sudden surges (turnover 1.8×+ its usual with 15%+ net in): +2.4% the same week, then +0.3% the next week and +1.0% over 4 weeks, too uneven to rely on. " +
+            "New entries to the top 3 and big jumps: +1.5% the same week, about 0 after. The 3 sectors with the most money leaving lagged by 0.3% the next week and 0.9% over 4 weeks (both halves). " +
             "So use inflow to see what the market is doing now, and outflow as a warning; neither picks the next riser on its own."))].filter(Boolean));
     };
     draw();

@@ -118,8 +118,71 @@ def build(m):
             g["share"].append(_r(to[sec] / tot, 4) if tot > 0 else None)
     keep = set(out["w3"]["sectors"]) if out["w3"] else set(grid)
     out["map"] = {"weeks": [str(x.date()) for x in mw], "sectors": {k: v for k, v in grid.items() if k in keep}}
+    out["alerts"] = alerts(val, up_v, dn_v, sector, wk_of, keep)
     out["headline"] = headline(out)
     return out
+
+
+SURGE_X, SURGE_NET = 1.8, 0.15     # turnover per session vs its own last-8-week average, and net % of turnover
+
+
+def alerts(val, up_v, dn_v, sector, wk_of, keep):
+    """Week-by-week sector ranking (net money per session, so a part week compares fairly) and the changes
+    worth shouting about: a sudden surge, a new name in the top 3, one that dropped out, a leader that is fading.
+    Backtest (Feb 2025 - Dec 2026, weekly): all of these lift prices in the same week, none reliably after;
+    the bottom 3 lagged the market by 0.3% the next week and 0.9% over 4 weeks."""
+    g = lambda df: df.groupby(wk_of.values).sum().T.groupby(sector).sum().T
+    U, D, V = g(up_v), g(dn_v), g(val)
+    ns = pd.Series(1, index=wk_of.index).groupby(wk_of.values).sum()
+    V, U, D = V[[c for c in V.columns if c in keep]], U[[c for c in U.columns if c in keep]], D[[c for c in D.columns if c in keep]]
+    netps = (U - D).div(ns, axis=0)
+    vps = V.div(ns, axis=0)
+    netp = (U - D) / V.where(V > 0)
+    rank = netps.rank(axis=1, ascending=False, method="first")
+    avg = vps.rolling(8, min_periods=4).mean().shift(1)
+    w, p = rank.index[-1], rank.index[-2]
+    now, prev = rank.loc[w], rank.loc[p]
+    top3, ptop3 = list(now.sort_values().index[:3]), list(prev.sort_values().index[:3])
+    sectors = {}
+    for s in rank.columns:
+        r = rank[s]
+        streak1 = 0
+        for v in r.iloc[::-1]:
+            if v == 1: streak1 += 1
+            else: break
+        streak3 = 0
+        for v in r.iloc[::-1]:
+            if v <= 3: streak3 += 1
+            else: break
+        x = vps.at[w, s] / avg.at[w, s] if avg.at[w, s] > 0 else np.nan
+        chg = netps.at[w, s] / netps.at[p, s] - 1 if netps.at[p, s] > 0 else np.nan
+        sectors[s] = {"rank": int(now[s]), "prev": int(prev[s]), "trail": [int(v) for v in r.iloc[-6:]],
+                      "streak1": streak1, "streak3": streak3, "surge_x": _r(x, 2),
+                      "net_ps": _r(netps.at[w, s], 1), "net_ps_prev": _r(netps.at[p, s], 1), "net_ps_chg": _r(chg, 3),
+                      "trail_net": [_r(v, 1) for v in netps[s].iloc[-6:]]}
+    out = []
+    for s, a in sectors.items():
+        np_ = netp.at[w, s]
+        if a["surge_x"] and a["surge_x"] >= SURGE_X and np_ >= SURGE_NET:
+            out.append({"kind": "surge", "sector": s, "x": a["surge_x"], "net_pct": _r(np_, 3), "rank": a["rank"], "prev": a["prev"]})
+        elif a["rank"] <= 5 and a["prev"] - a["rank"] >= 5:
+            out.append({"kind": "jump", "sector": s, "rank": a["rank"], "prev": a["prev"], "net_pct": _r(np_, 3)})
+    for s in top3:
+        if s not in ptop3:
+            out.append({"kind": "new_top3", "sector": s, "rank": sectors[s]["rank"], "prev": sectors[s]["prev"]})
+    for s in ptop3:
+        if s not in top3:
+            out.append({"kind": "left_top3", "sector": s, "rank": sectors[s]["rank"], "prev": sectors[s]["prev"]})
+    for s in top3:
+        a = sectors[s]
+        if a["streak3"] >= 2 and a["net_ps_chg"] is not None and a["net_ps_chg"] <= -0.25:
+            out.append({"kind": "fading", "sector": s, "rank": a["rank"], "streak1": a["streak1"], "streak3": a["streak3"], "chg": a["net_ps_chg"]})
+    order = {"surge": 0, "new_top3": 1, "jump": 2, "fading": 3, "left_top3": 4}
+    out.sort(key=lambda e: (order[e["kind"]], e.get("rank", 99)))
+    surges = [e for e in out if e["kind"] == "surge"]
+    out = [e for e in out if e["kind"] != "surge" or e in sorted(surges, key=lambda e: -e["x"])[:4]]
+    return {"week": str(w.date()), "prev_week": str(p.date()), "sessions": int(ns[w]), "top3": top3, "prev_top3": ptop3,
+            "weeks": [str(x.date()) for x in rank.index[-6:]], "sectors": sectors, "items": out}
 
 
 def headline(f):

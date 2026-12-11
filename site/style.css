@@ -473,3 +473,9 @@ nav.tabs a.nav-season.on { background: var(--season); color: #fff; }
   background: var(--warn-bg); color: var(--warn-ink); border: 1px solid currentColor; }
 .breakflag::before { content: "⤒"; font-size: 12px; }
 .breakflag.tight { background: var(--warn-ink); color: var(--warn-bg); border-color: var(--warn-ink); }
+
+/* ---------- Buy / Sell rank chip (search cards) */
+.rankchip { display: inline-flex; align-items: baseline; gap: 2px; font-weight: 700; font-size: 12px; padding: 3px 10px; border-radius: 99px; white-space: nowrap; }
+.rankchip small { font-weight: 500; font-size: 11px; opacity: .85; }
+.rc-buy { color: var(--buy-ink); box-shadow: inset 0 0 0 1px var(--buy); }
+.rc-sell { color: var(--sell-ink); box-shadow: inset 0 0 0 1px var(--sell); }

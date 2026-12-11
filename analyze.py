@@ -196,7 +196,7 @@ def main():
     shares = m.info.index[m.info["is_equity"] & ~m.info["is_fund"]]
     btype, info = ex["btype"], m.info
     stop_w, tgt_w = ex["wide"]["stop_dist"], ex["wide"]["target_dist"]
-    lab_w, res_w = E.race(m.close, days, tgt_w, stop_w, high=m.high)
+    lab_w, res_w, held_w = E.race(m.close, days, tgt_w, stop_w, high=m.high, with_days=True)
     lab, res = lab_w.stack(future_stack=True).reindex(panel.index), res_w.stack(future_stack=True).reindex(panel.index)
     le, re_ = lab_w[equities].stack(), res_w[equities].stack()
     base_t, base_s = float((le == 1).mean()), float((le == -1).mean())
@@ -223,7 +223,7 @@ def main():
     tcheck = tag_check(tables_all, lab, res, shares)
     deciles = edge_deciles(tables_all, lab, res, shares)
     rcheck = room_check(tables_all, lab, res, shares)
-    wf = pickrank.walk_forward(tables_all, res_w, list(m.dates), days, shares)
+    wf, wf_models = pickrank.walk_forward(tables_all, res_w, list(m.dates), days, shares)
     pick_mdl = pickrank.fit_live(tables_all, res_w, list(m.dates), days, shares)
     pcheck = pickrank.check(tables_all, wf, res_w, lab_w, shares, info["sector"], prep.NON_EQUITY, RETEST_PENALTY)
     for k in ("old", "new"):
@@ -281,7 +281,14 @@ def main():
     sc = scorecard.score(sig[sig["horizon"] == key], m)
     sc.to_csv(SCORECARD_CSV, index=False)
     scj = scorecard.summary(sc, tcheck, today)
-    scj["top_picks"] = scorecard.top_picks(sc, info["sector"], prep.NON_EQUITY, today)
+    bf = backfill_picks(sig[sig["horizon"] == key], panel, wf_models)
+    recon = scorecard.reconstruct(tables_all, wf, lab_w, res_w, held_w, info["sector"], prep.NON_EQUITY,
+                                  sig["date"].min(), shares, RETEST_PENALTY)
+    scj["top_picks"] = scorecard.top_picks(sc, info["sector"], prep.NON_EQUITY, today, backfill=bf, recon=recon)
+    for k in ("old", "new"):
+        f = scj["top_picks"][k]["all"]["finished"]
+        if f["n"]:
+            log(f"  top 5 {k} order, every day {scj['top_picks']['first']}..{scj['top_picks']['last']}: n={f['n']}, target first {f['target']:.0%}, stop first {f['stop']:.0%}, avg {f['net']:+.2%}")
     scj["pick_check"] = pcheck
     report._dump(scj, f"{args.out}/scorecard.json")
     log(f"live record: {(sc['status'] == 'closed').sum()} calls closed, {(sc['status'] == 'open').sum()} open")
@@ -326,6 +333,32 @@ def seasonal_page(t, m, close_all, today, out):
                   "year": pd.Timestamp(today).year, "min_years": seasonal.MIN_YEARS, "years": [str(y) for y in years],
                   "mkt": {str(y): [r(mkt.get(pd.Timestamp(y, i, 1) + pd.offsets.MonthEnd(0))) for i in range(1, 13)] for y in years},
                   "shares": shares}, f"{out}/seasonal.json")
+
+
+def backfill_picks(sig, panel, models):
+    """New-order rank of each saved Buy on days saved before the new order went live (no rank_old).
+
+    Uses what was saved that day (odds, plan, confidence, tag) and that day's features, scored by the
+    walk-forward model as it stood that day (trained only on Buys whose month was over before it),
+    so nothing from after the day is used. Shown on the Live record marked as backfilled."""
+    out = []
+    old = sig[sig["rank_old"].isna() & (sig["verdict"] == "Buy")]
+    for d, g in old.groupby("date"):
+        mdl = models.get(str(d))
+        if mdl is None:
+            continue
+        t = g.set_index("symbol")
+        p = panel.xs(str(d), level="date").reindex(t.index)
+        t["lead"] = t["buy"] - t["sell"]
+        t["value"] = t["exp"] - E.COST
+        t["target_dist"] = t["take_profit"] / t["price"] - 1
+        t["stop_dist"] = 1 - t["stop"] / t["price"]
+        for k in ["dev2y", "band_all", "ret5", "ret20", "rsi"] + pickrank.PANEL_COLS:
+            t[k] = p[k]
+        t["retest_failed"] = (p["rt_state"] == -1)
+        sc = pickrank.score(mdl, t) - RETEST_PENALTY * t["retest_failed"]
+        out.append(pd.DataFrame({"date": d, "symbol": t.index, "r_bf": sc.rank(ascending=False, method="first").values}))
+    return pd.concat(out) if out else pd.DataFrame(columns=["date", "symbol", "r_bf"])
 
 
 def save_signals(tables, date, m, panel):

@@ -139,16 +139,16 @@ def summary(sc, backtest=None, last_date=None):
             "by_tag": by_tag, "odds": odds, "backtest": backtest or [], "buys": rows}
 
 
-TOP_N, SECTOR_CAP = 5, 4
+TOP_N, SECTOR_CAP = 5, None     # no per-sector limit, as on the site's Top list
 OUTCOME = {1: "Take-profit", -1: "Stop", 0: "Sell-by"}
 
 
 def _capped(symbols, sector, non_equity, n=TOP_N):
-    """First n symbols as the site lists them: no bonds / debentures, at most 4 per sector."""
+    """First n symbols as the site lists them: no bonds / debentures (no per-sector limit unless SECTOR_CAP is set)."""
     out, count = [], {}
     for sym in symbols:
         sec = sector.get(sym)
-        if sec in non_equity or count.get(sec, 0) >= SECTOR_CAP:
+        if sec in non_equity or (SECTOR_CAP is not None and count.get(sec, 0) >= SECTOR_CAP):
             continue
         out.append(sym)
         count[sec] = count.get(sec, 0) + 1

@@ -607,19 +607,12 @@
       h("div", { class: "chips small" }, ORDER.filter(k => v[k]).map(k => h("span", null, badge(k), " ", v[k]))));
   }
 
-  // Under a Top list position: the share's rank among all shares with its tag, when the two differ (sector cap)
-  function rankNote(r, pos, side) {
-    const k = sideRank(r);
-    if (!k || (side !== "buy" && side !== "sell") || k.top !== pos || k.pos === pos) return null;
-    return h("small", { class: "muted", style: "display:block;font-size:10px;font-weight:600;margin-top:2px",
-      title: `${k.v} #${k.pos} of ${k.n} today; #${pos} on this list because it takes at most 4 shares per sector` }, `${k.v} #${k.pos}`);
-  }
   function pickCard(r, pos, side) {
     const o = r.s;
     const lines = (side === "sell" ? o.caution : o.why).slice(0, 2);
     return h("div", { class: "pick", tabindex: 0, onclick: () => go(r.sym), onkeydown: e => e.key === "Enter" && go(r.sym) },
       h("div", { class: "top" },
-        h("div", { class: "rank" }, pos, move(o), rankNote(r, pos, side)),
+        h("div", { class: "rank" }, pos, move(o)),
         h("div", { class: "name" }, h("div", null, h("span", { class: "sym" }, r.sym), " ", badge(o.verdict), " ", breakFlag(r), " ", flowFlags(r)),
           h("div", { class: "meta" }, `${r.sector} · Category ${r.cat}`), h("div", null, phaseChip(o), " ", tags(r))),
         h("div", { class: "price" }, h("b", null, num(r.close)), h("span", { class: "small " + (r.chg >= 0 ? "up" : "down") }, spct(r.chg))),
@@ -650,13 +643,7 @@
     const pool = pickPool(sector, phase, paidup, rr, fl);
     if (side === "volume") return pool.sort((a, b) => (b.vspike ?? -1) - (a.vspike ?? -1));   // every share, biggest spike first
     pool.sort((a, b) => b.s[by] - a.s[by]);
-    if (sector || phase || paidup || rr || fl) return pool.slice(0, 20);
-    const out = [], count = {};
-    for (const r of pool) {                       // at most 4 per sector when showing all sectors
-      if (out.length >= 20) break;
-      if ((count[r.sector] || 0) < 4) { out.push(r); count[r.sector] = (count[r.sector] || 0) + 1; }
-    }
-    return out;
+    return pool.slice(0, 20);                     // pure ranking, no per-sector limit
   }
   function searchBox() {
     const results = h("div", { class: "results", "aria-live": "polite" });
@@ -841,7 +828,7 @@
       sectorFlow(),
       searchBox(),
       h("div", { class: "page-head" },
-        h("div", null, h("h1", null, title), h("p", { class: "sub", style: "margin:0" }, sub + (sector || side === "volume" ? "" : " At most 4 per sector.")))),
+        h("div", null, h("h1", null, title), h("p", { class: "sub", style: "margin:0" }, sub))),
       h("div", { class: "filters" },
         h("div", { class: "seg", role: "tablist", "aria-label": "Buy, sell or volume spike" }, sideBtn("buy", "Buy"), sideBtn("sell", "Sell"), sideBtn("volume", "Volume spike")),
         study ? null : h("span", { style: "display:contents" },
@@ -883,10 +870,7 @@
         h("div", { class: "card" }, h("h3", null, "Dropped out today"),
           hz.dropped.length ? h("div", { class: "chips" }, hz.dropped.map(x => h("button", { class: "chip", onclick: () => go(x) }, x)))
             : h("div", { class: "empty small" }, "No changes since yesterday"))) : null,
-      showExtras && Object.keys(hz.also).length ? h("div", null,
-        h("h2", null, "Also strong (left out only by the 4-per-sector cap)"),
-        h("div", { class: "grid two" }, Object.entries(hz.also).map(([sec, l]) =>
-          h("div", { class: "card" }, h("h3", null, sec), l.map(x => miniRow(S.bySym[x])))))) : null);
+      null);
   }
 
   function viewSectors() {
@@ -930,8 +914,8 @@
     ["float_cr", "Free float", r => r.float_pct != null ? `${num(r.float_pct, 0)}% · ${cr(r.float_cr)}` : "–", r => r.float_cr, "r"],
   ];
   // Buy / Sell rank of a share: its place among all shares with that tag, best first, in the same score order as
-  // the Top picks list (score for Buy, sscore for Sell), and its place on today's Top list (at most 4 per sector,
-  // so the two numbers differ once a sector already has 4 shares higher up). Every rank shown reads from here.
+  // the Top picks list (score for Buy, sscore for Sell). The list is that order with no per-sector limit, so a
+  // share's rank is its place on the list (the list shows the first 20).
   function sideRank(r) {
     const v = r.s.verdict, side = v === "Buy" ? "buy" : v === "Sell" ? "sell" : null;
     if (!side || NON_SHARE.has(r.sector)) return null;
@@ -939,24 +923,16 @@
     if (!c[side]) {
       const by = side === "sell" ? "sscore" : "score";
       const all = S.summary.stocks.filter(x => x.s.verdict === v && !NON_SHARE.has(x.sector)).sort((a, b) => b.s[by] - a.s[by]);
-      const ahead = new Map(), seen = {};
-      all.forEach(x => { ahead.set(x.sym, seen[x.sector] || 0); seen[x.sector] = (seen[x.sector] || 0) + 1; });
-      c[side] = { all: new Map(all.map((x, i) => [x.sym, i + 1])), n: all.length, ahead,
-        top: new Map(pickList(side, "", "", "", "").map((x, i) => [x.sym, i + 1])) };
+      c[side] = { all: new Map(all.map((x, i) => [x.sym, i + 1])), n: all.length };
     }
     const k = c[side], pos = k.all.get(r.sym);
-    return pos ? { side, v, pos, n: k.n, top: k.top.get(r.sym), capped: !k.top.get(r.sym) && k.ahead.get(r.sym) >= 4 && pos <= 40 } : null;
+    return pos ? { side, v, pos, n: k.n } : null;
   }
   function rankChip(r) {
     const k = sideRank(r);
     if (!k) return null;
-    const list = `Top ${k.side === "sell" ? "sell" : "buy"} list`;
-    const why = k.top ? `#${k.top} on the ${list}` + (k.top !== k.pos ? ` (the list takes at most 4 shares per sector, so shares of fuller sectors above it are left out)` : "")
-      : k.capped ? `not on the ${list}: 4 or more ${r.sector} shares rank higher and the list takes at most 4 per sector`
-      : `not on the ${list} (it shows the best 20, at most 4 per sector)`;
-    return h("span", { class: "rankchip rc-" + k.side, title: `${k.v} rank ${k.pos} of the ${k.n} shares tagged ${k.v} today, best first; ${why}` },
-      k.top ? [`${list.replace(" list", "")} #${k.top}`, h("small", null, ` · ${k.v} #${k.pos} of ${k.n}`)]
-        : [`${k.v} #${k.pos}`, h("small", null, ` of ${k.n} · ` + (k.capped ? `not on Top list (${r.sector} already has 4)` : "not on Top list"))]);
+    return h("span", { class: "rankchip rc-" + k.side, title: `${k.v} rank ${k.pos} of the ${k.n} shares tagged ${k.v} today, best first; the same number as on the Top ${k.side} list` + (k.pos > 20 ? " (which shows the first 20)" : "") },
+      `${k.v} #${k.pos}`, h("small", null, ` of ${k.n}`));
   }
   function quickCard(r) {
     const o = r.s;
@@ -1518,7 +1494,7 @@
         h("li", null, h("b", null, "Why it matters: "), "on unseen days, shares with a +15 lead that were below their usual level did much better (about +0.9% per trade) than those above it (about +0.2%), and shares 20%+ above their usual level lost about 0.3% per trade."),
         h("li", null, h("b", null, "Honest check: "), "on unseen days, Buys reached their take-profit first about 60% of the time and hit their stop first about 17% (a random share: about 51% and 26%), about +1.8% per trade. Sells hit their stop first 29% of the time and made only about +0.6% per trade. Commission is not counted."),
         h("li", null, h("b", null, "Confidence (0–100): "), "history, liquidity, cycle regularity and how clear-cut the odds are. Junk shares are scaled down by a quarter, dead ones by half."),
-        h("li", null, h("b", null, "Ranking: "), "Buys first, then Neutral, each ordered by lead; a Buy whose breakout retest failed is moved down; at most 4 per sector when showing all sectors. A second order for the Buys, from a model trained on how much past Buys really made, is saved every day and compared with this one on the Live record page; it does not change the pick pages.")),
+        h("li", null, h("b", null, "Ranking: "), "Buys first, then Neutral, each ordered by lead; a Buy whose breakout retest failed is moved down. No per-sector limit: the Top list is the ranking itself. A second order for the Buys, from a model trained on how much past Buys really made, is saved every day and compared with this one on the Live record page; it does not change the pick pages.")),
       h("h2", null, "Trade plans"),
       h("ul", null,
         h("li", null, h("b", null, "Buy zone: "), "from about one normal day's move below today's price to half a day's move above it. Buying above the zone is chasing."),

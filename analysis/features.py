@@ -177,6 +177,8 @@ def build(m):
     zone = resistance_zone(c, h)
     W.update(zone)
     W.update(support_zone(c))
+    W.update(smart_money(c, h, l, v, val, ret, W["vol_ratio20"], W["trade_size"]))
+    W.update(retest(c, l, W["brk_last_days"], W["brk_last_dist"]))
 
     # ---- D. liquidity
     W["liq_value"] = np.log1p(_median(val, 60, 20))
@@ -324,6 +326,85 @@ def breakout(c, h, l, val, traded):
             "vol_breakout": today.astype(float).where(c.notna()),
             "vol_breakout5": held.astype(float).where(c.notna()),
             "brk_level_dist": (level / c - 1).where(held).clip(-0.5, 0)}
+
+
+SM_DAYS = 20        # smart-money read: the last 20 sessions
+SM_RANGE = 0.12     # price held in a tight box: highest close under 12% above the lowest
+SM_MOVE = (-0.05, 0.08)   # and not already running or collapsing over those 20 sessions
+SM_FLOW = 0.20      # net turnover: up-day minus down-day turnover, 20%+ of all turnover
+
+
+def smart_money(c, h, l, v, val, ret, vol_ratio20, trade_size):
+    """
+    Smart-money footprint over the last 20 sessions, known on the day (display only, not a model input).
+    Big buyers who want a lot of a share without chasing it push turnover up while the price stays
+    in a box, and most of that turnover lands on up days (an on-balance-volume read). Sellers leave
+    the mirror image.
+      2  Strong accumulation: box + net up-day turnover 20%+ + turnover above its 6-month norm
+         + closes mostly near the day's high (money flow) + bigger trades than usual
+      1  Accumulation: box + net up-day turnover 20%+ + turnover above its 6-month norm
+     -1  Distribution: box + net down-day turnover 20%+ + turnover above its 6-month norm
+    """
+    side = np.sign(ret.fillna(0))
+    tot = val.rolling(SM_DAYS, min_periods=15).sum().replace(0, np.nan)
+    flow = (side * val).rolling(SM_DAYS, min_periods=15).sum() / tot
+    clv = (((c - l) - (h - c)) / (h - l).replace(0, np.nan)).fillna(0)
+    cmf = (clv * v).rolling(SM_DAYS, min_periods=15).sum() / v.rolling(SM_DAYS, min_periods=15).sum().replace(0, np.nan)
+    box = c.rolling(SM_DAYS, min_periods=15).max() / c.rolling(SM_DAYS, min_periods=15).min() - 1
+    mv = c / c.shift(SM_DAYS) - 1
+    quiet = (box < SM_RANGE) & (mv >= SM_MOVE[0]) & (mv <= SM_MOVE[1])
+    busy = vol_ratio20 > 0
+    acc = quiet & busy & (flow >= SM_FLOW)
+    strong = acc & (cmf > 0.05) & (trade_size > 0)
+    dist = quiet & busy & (flow <= -SM_FLOW)
+    state = pd.DataFrame(0.0, index=c.index, columns=c.columns).mask(acc, 1.0).mask(strong, 2.0).mask(dist, -1.0)
+    # sessions in a row on the same side (accumulation 1 and 2 count together)
+    sv = np.sign(state.values)
+    st = np.zeros_like(sv)
+    for t in range(len(sv)):
+        prev = st[t - 1] if t else 0
+        same = (sv[t] == sv[t - 1]) if t else np.zeros(sv.shape[1], bool)
+        st[t] = np.where(sv[t] != 0, np.where(same, prev + 1, 1), 0)
+    ok = c.notna()
+    return {"sm_state": state.where(ok), "sm_flow": flow.clip(-1, 1).where(ok), "sm_cmf": cmf.clip(-1, 1).where(ok),
+            "sm_box": box.where(ok), "sm_move": mv.where(ok),
+            "sm_days": pd.DataFrame(st, index=c.index, columns=c.columns).where(ok)}
+
+
+RT_FROM, RT_TO = 3, 30   # a retest of a volume-backed breakout 3-30 sessions old
+RT_RAN = 0.03       # after the breakout the price ran 3%+ above the level it cleared
+RT_NEAR = 0.03      # and today's low came back to within 3% of that level
+RT_HOLD = -0.01     # closing no more than 1% under it (holding); 3%+ under = failed
+RT_FAIL = -0.03
+
+
+def retest(c, l, brk_days, brk_dist):
+    """
+    Retest of the latest volume-backed breakout, known on the day (display only, not a model input):
+      1  Retesting and holding: the price ran 3%+ above the broken level, came back so today's low is
+         within 3% of it, and closed no more than 1% under it (old resistance acting as support)
+     -1  Failed retest: it closed 3%+ under the level in the last 5 sessions and is still under it
+    """
+    level = c * (1 + brk_dist)
+    T = len(c)
+    cv, dv = c.values, brk_days.values
+    peak = np.full(cv.shape, np.nan)
+    for t in range(T):
+        d = dv[t]
+        okd = ~np.isnan(d) & (d >= 1) & (d <= RT_TO)
+        if not okd.any():
+            continue
+        for j in np.flatnonzero(okd):
+            peak[t, j] = np.nanmax(cv[t - int(d[j]):t + 1, j])
+    peak = pd.DataFrame(peak, index=c.index, columns=c.columns)
+    window = (brk_days >= RT_FROM) & (brk_days <= RT_TO) & (peak >= level * (1 + RT_RAN))
+    hold = window & (l <= level * (1 + RT_NEAR)) & (c >= level * (1 + RT_HOLD))
+    broke = window & (c < level * (1 + RT_FAIL))
+    failed = broke & (broke & ~broke.shift(1, fill_value=False)).astype(float).rolling(5, min_periods=1).max().astype(bool)
+    state = pd.DataFrame(0.0, index=c.index, columns=c.columns).mask(hold, 1.0).mask(failed, -1.0)
+    ok = c.notna()
+    return {"rt_state": state.where(ok), "rt_peak_dist": (peak / c - 1).where(window & ok),
+            "rt_low_dist": (l / level - 1).where(window & ok)}
 
 
 RES_LOOK = 250      # resistance from swing highs of the last year
@@ -636,5 +717,5 @@ FEATURES = [f for fs in ANGLES.values() for f in fs]
 # shares beat others. Backtests improved without it, so it drives the warning banner only.
 MODEL_ANGLES = {a: cols for a, cols in ANGLES.items() if a != "Market mood"}
 MODEL_FEATURES = [f for fs in MODEL_ANGLES.values() for f in fs]
-INFO_COLS = ["brk_level_dist", "brk_last_days", "brk_last_dist", "res_top_dist", "sup_dist", "sup_bot_dist", "sup_touches", "ma5_vs_ma10", "off_low10", "dd20", "up20", "fair_shift", "stop_basis", "target_basis", "up_room", "down_risk", "leg_days", "leg_move", "up_len", "dn_len", "up_pct", "dn_pct",
+INFO_COLS = ["sm_state", "sm_flow", "sm_cmf", "sm_box", "sm_move", "sm_days", "rt_state", "rt_peak_dist", "rt_low_dist", "brk_level_dist", "brk_last_days", "brk_last_dist", "res_top_dist", "sup_dist", "sup_bot_dist", "sup_touches", "ma5_vs_ma10", "off_low10", "dd20", "up20", "fair_shift", "stop_basis", "target_basis", "up_room", "down_risk", "leg_days", "leg_move", "up_len", "dn_len", "up_pct", "dn_pct",
              "n_legs", "regularity", "exit_days", "med_trades", "trend_eff", "uc_hits250", "history_days"]

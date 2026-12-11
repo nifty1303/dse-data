@@ -190,12 +190,11 @@ def sentence(angle, p, ctx, key):
              + ("it trades like a normal share." if j < 0.4 else
                 "it behaves like an operator-driven share (spikes, circuit runs, small float)." if j >= 0.62
                 else "it shows some operator-style traits."))
-        stage = next((k for k in ["markup", "distribution", "dump", "accumulation"] if p[f"stage_{k}"]), None)
+        stage = next((k for k in ["markup", "distribution", "dump"] if p[f"stage_{k}"]), None)   # accumulation: see the smart-money read
         s += {
             "markup": " It looks to be in a markup phase: a sharp rise on heavy volume that can reverse quickly.",
             "distribution": " It looks to be in a distribution phase: heavy volume while the price stalls, often insiders selling.",
             "dump": " It looks to be in a dump phase: falling hard after a pump.",
-            "accumulation": " It looks to be in an accumulation phase: quiet buying at flat prices, which can come before a rise.",
         }.get(stage, "")
         return s
     if angle == "Similar setups":
@@ -432,6 +431,61 @@ def brk_info(p, price, dates=None):
             "dist20": _r(p["brk_dist20"], 4), "level": _r(lvl, 2), "last": last}
 
 
+SM_LABEL = {2: "Strong accumulation", 1: "Accumulation", -1: "Distribution", 0: None}
+
+
+def sm_info(p):
+    """Smart-money read of the last 20 sessions (features.smart_money): state, readings and a plain sentence."""
+    if pd.isna(p["sm_flow"]):
+        return None
+    st = 0 if pd.isna(p["sm_state"]) else int(p["sm_state"])
+    vr = math.exp(p["vol_ratio20"]) if not pd.isna(p["vol_ratio20"]) else None
+    tsz = math.exp(p["trade_size"]) if not pd.isna(p["trade_size"]) else None
+    return {"state": st, "label": SM_LABEL[st], "days": int(p["sm_days"]) if st and not pd.isna(p["sm_days"]) else 0,
+            "flow": _r(p["sm_flow"], 3), "cmf": _r(p["sm_cmf"], 3), "box": _r(p["sm_box"], 4), "move": _r(p["sm_move"], 4),
+            "volx": _r(vr, 2), "sizex": _r(tsz, 2), "text": smart_text(p, st, vr, tsz)}
+
+
+def smart_text(p, st, vr, tsz):
+    fl, bx, mv = p["sm_flow"], p["sm_box"], p["sm_move"]
+    side = f"{abs(fl):.0%} more of the last 20 sessions' turnover came on {'up' if fl >= 0 else 'down'} days than on {'down' if fl >= 0 else 'up'} days"
+    box = f"the price stayed in a {bx:.0%} box ({mv:+.1%} over 20 sessions)" if not pd.isna(bx) else ""
+    vol = f"turnover is {vr:.1f}× its 6-month norm" if vr else ""
+    size = f"trades are {tsz:.1f}× their usual size" if tsz else ""
+    if st >= 1:
+        lead = ("Strong accumulation: someone is buying steadily without chasing the price. " if st == 2 else
+                "Accumulation: steady buying without chasing the price. ")
+        return lead + f"{side}, {box}, {vol}" + (f", and {size}" if st == 2 else "") + "."
+    if st == -1:
+        return f"Distribution: steady selling into a flat price. {side}, {box}, {vol}."
+    return f"No clear smart-money footprint: {side}; {box}; {vol}."
+
+
+def rt_info(p, price, dates=None):
+    """Retest of the latest volume-backed breakout (features.retest)."""
+    st = 0 if pd.isna(p["rt_state"]) else int(p["rt_state"])
+    ld = None if pd.isna(p["brk_last_days"]) else int(p["brk_last_days"])
+    if ld is None or pd.isna(p["brk_last_dist"]):
+        return {"state": 0} if st == 0 else None
+    lvl = price * (1 + p["brk_last_dist"])
+    out = {"state": st, "level": _r(lvl, 2), "days": ld, "dist": _r(-p["brk_last_dist"] / (1 + p["brk_last_dist"]), 4),
+           "date": pd.Timestamp(dates[-1 - ld]).strftime("%d %b %Y").lstrip("0") if dates is not None and ld < len(dates) else None,
+           "peak": _r(price * (1 + p["rt_peak_dist"]), 2) if not pd.isna(p["rt_peak_dist"]) else None}
+    when = f"the volume breakout of {out['date']} ({ld} sessions ago)" if out["date"] else f"its volume breakout {ld} sessions ago"
+    if st == 1:
+        low = lvl * (1 + p["rt_low_dist"]) if not pd.isna(p["rt_low_dist"]) else None
+        back = f"today's low (Tk {low:,.2f}) came back to it" if low else "it has come back to that level"
+        out["text"] = (f"Retest holding: {when[0].upper() + when[1:]} cleared Tk {lvl:,.2f}; the price then ran to Tk {out['peak']:,.2f}, {back}, "
+                       f"and it closed {abs(out['dist']):.1%} {'above' if out['dist'] >= 0 else 'under'} it, so the old ceiling is acting as a floor. "
+                       f"A close 3%+ under Tk {lvl:,.2f} would mean the retest failed.")
+    elif st == -1:
+        out["text"] = (f"Retest failed: the price came back from {when} and closed {abs(out['dist']):.1%} under the Tk {lvl:,.2f} level it had cleared, "
+                       f"so the old resistance did not turn into support.")
+    else:
+        out["text"] = None
+    return out
+
+
 def res_info(p, price):
     """Nearest resistance zone above the price, in traded prices (None when there is none within +30%)."""
     from .features import RES_NONE
@@ -504,6 +558,11 @@ def build(m, panel, ex, H, market_mood, out_dir, run_kind):
         rationale.append(journey(pt.loc[sym], r["phase"]))
         rationale.append(breakout_text(pt.loc[sym], price) + " " + zone_text(pt.loc[sym], price, float(r["target_dist"]))
                          + room_text(r, h_extra.get("room_check", {})))
+        smi, rti = sm_info(pt.loc[sym]), rt_info(pt.loc[sym], price, dates)
+        if smi and smi["state"]:
+            rationale.append(smi["text"])
+        if rti and rti.get("text"):
+            rationale.append(rti["text"])
         dv = float(dev2[sym]) if not pd.isna(dev2[sym]) else None
         if dv is not None:
             rationale.append("Price " + dev_text(dv, price / (1 + dv), bool(pt.at[sym, "fair_shift"] == 1)))
@@ -570,6 +629,7 @@ def build(m, panel, ex, H, market_mood, out_dir, run_kind):
             "val": _r(val_today.get(sym), 2), "val20": _r(val_avg20.get(sym), 2), "vspike": _r(vspike.get(sym), 2),
             "vspike_prev": _r(vspike_prev.get(sym), 2), "vfirst": bool(vfirst.get(sym, False)),
             "vol": _r(m.volume[sym].iloc[-1], 0),
+            "sm": sm_info(p), "rt": rt_info(p, close_raw[sym], dates),
             "brk": brk_info(p, close_raw[sym], dates), "res": res_info(p, close_raw[sym]), "sup": sup_info(p, close_raw[sym]),
             "spark": [_r(v, 2) for v in m.close[sym].iloc[-40:].values],
             "s": horizon_row("short", sym),
@@ -647,7 +707,7 @@ def build(m, panel, ex, H, market_mood, out_dir, run_kind):
             "levels": {k: _r(bands[k][sym].iloc[-1], 3) for k in bands},
             "metrics": {k: _r(pt.at[sym, k], 4) for k in
                         ["brk_dist20", "brk_valx", "res_dist", "res_touches", "band_all", "band60", "reward_risk", "up_room", "down_risk", "leg_progress", "ret5", "ret20",
-                         "rsi", "vol_ratio5", "updown_vol", "trade_size", "vol20", "reach20", "reach5_hits20", "uc_hits20", "rel_mkt20",
+                         "rsi", "vol_ratio5", "vol_ratio20", "updown_vol", "trade_size", "vol20", "reach20", "reach5_hits20", "uc_hits20", "rel_mkt20",
                          "rel_sec20", "junk_score", "analog_ret_short", "analog_win_short", "regularity", "n_legs", "up_len", "dn_len", "up_pct", "dn_pct",
                          "med_trades", "history_days"]},
             "series": {"dates": [str(d) for d in idx], "close": ser(m.close), "volume": [_r(v, 0) for v in m.volume[sym][valid]],

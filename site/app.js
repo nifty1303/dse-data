@@ -848,8 +848,8 @@
     const showExtras = side === "buy" && !sector && !phase && !paidup && !rr && !fl;
     const wrongSide = side === "volume" ? 0 : list.filter(r => r.s.verdict !== (side === "buy" ? "Buy" : "Sell")).length;
     return h("div", null,
-      sectorFlow(),
       moodBanner(s.mood),
+      sectorFlow(),
       searchBox(),
       h("div", { class: "page-head" },
         h("div", null, h("h1", null, title), h("p", { class: "sub", style: "margin:0" }, sub + (sector || side === "volume" ? "" : " At most 4 per sector.")))),
@@ -904,8 +904,8 @@
     const hz = HZ();
     const secs = Object.entries(hz.sectors).sort((a, b) => b[1].avg_exp - a[1].avg_exp);
     return h("div", null,
-      sectorFlow({ full: true }),
       moodBanner(S.summary.mood),
+      sectorFlow({ full: true }),
       h("h1", null, "By sector"),
       h("p", { class: "sub" }, `Top 5 to buy and top 5 to sell in every sector for the 1-month plan (until ${SELLBY()}). Sectors are ordered by their average lead (take-profit chance minus stop chance).`),
       h("div", { class: "grid two" }, secs.map(([name, v]) => h("div", { class: "card" },

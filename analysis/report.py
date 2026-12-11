@@ -43,12 +43,16 @@ def pct(x, d=0):
 
 # ------------------------------------------------------------ market mood
 def mood(market):
+    """Market mood banner: 7 levels from a 0-100 score ranked against the last ~2 years, plus its direction."""
+    from .features import MOOD_CUTS, MOOD_LEVELS
+    market = market.dropna(subset=["mood"])
     last = market.iloc[-1]
-    score = float(last["mood"])
-    label = ("Friendly" if score > 0.3 else "Neutral" if score > 0
-             else "Caution" if score > -0.3 else "Hostile")
+    score, label, chg = round(float(last["mood"])), last["mood_label"], round(float(last["mood_chg5"]))
+    trend = "improving" if chg >= 5 else "slipping" if chg <= -5 else "steady"
     r20, ad, tt = last["mkt_ret20"], last["adv_dec5"], last["turnover_trend"]
     reasons = [
+        f"Mood score {score:.0f} of 100: better than {score:.0f}% of the last two years' sessions "
+        f"({chg:+.0f} over the last 5 sessions, so {trend}).",
         f"The market index is {'up' if r20 >= 0 else 'down'} {abs(r20):.1%} over the last 4 weeks.",
         f"{last['breadth']:.0%} of shares are trading above their 20-day average (market breadth).",
         f"Over the last 5 days there were {'more risers than fallers' if ad > 0 else 'more fallers than risers'} "
@@ -58,12 +62,21 @@ def mood(market):
         f"{last['near_high']:.0%} sit in the top fifth.",
     ]
     warning = None
-    if label in ("Caution", "Hostile"):
+    if label in ("Hostile", "Weak"):
         warning = ("The overall market is weak. Buy signals fail more often in a falling "
                    "market, so consider smaller positions or waiting for the mood to improve.")
+    elif label == "Hot":
+        warning = ("The market is running hot, near its best readings of the last two years. "
+                   "Rallies this stretched often pause, so avoid chasing.")
+    parts = [{"name": n, "score": _r(last["mood_" + k], 0)} for k, n in
+             [("trend", "4-week trend"), ("breadth", "Breadth"), ("risers", "Risers vs fallers"),
+              ("week", "This week"), ("volume", "Volume")]]
     hist = market.tail(250)
-    return {"label": label, "score": _r(score, 3), "reasons": reasons, "warning": warning,
-            "history": {"dates": [str(d) for d in hist.index], "mood": [_r(v, 3) for v in hist["mood"]]}}
+    return {"label": label, "score": score, "change5": chg, "trend": trend,
+            "level": MOOD_LEVELS.index(label), "levels": MOOD_LEVELS, "cuts": MOOD_CUTS,
+            "parts": parts, "reasons": reasons, "warning": warning,
+            "history": {"dates": [str(d) for d in hist.index], "mood": [_r(v, 1) for v in hist["mood"]],
+                        "label": list(hist["mood_label"])}}
 
 
 # ------------------------------------------------------------ reasons in full sentences

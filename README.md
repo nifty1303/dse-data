@@ -33,6 +33,9 @@ Dhaka Stock Exchange data, plus a daily scoring site built from it.
   - `seasonal.py`: seasonal habits
 - `site/`: the website (plain HTML/JS). `analyze.py` writes its data into `site/data/`.
 
+## Market mood
+The banner on top of the pick pages. Five market readings are each ranked against their own last ~2 years (500 sessions): 4-week index move (30%), breadth, the share of shares above their 20-day average (30%), risers vs fallers over 5 days (15%), 1-week index move (15%), and turnover against its 6-month norm in the index's direction (10%). The blend is ranked again and smoothed over 3 days into a 0–100 score (better than that % of past sessions), then banded: **Hostile** under 10, **Weak** 10–25, **Soft** 25–40, **Neutral** 40–60, **Firm** 60–75, **Strong** 75–90, **Hot** 90+. A level only changes once the score is 3 points past its edge, and the arrow shows the change over 5 sessions (±5 = improving / slipping). The banner's *Why* shows each reading's own score and the last year's mood chart. It is relative to the last two years and display only: the model never sees it, and the Buy rule's market check uses breadth directly.
+
 Run locally: `pip install -r requirements.txt && python analyze.py`, then `python -m http.server -d site` and open http://localhost:8000.
 
 ## The 1-month plan

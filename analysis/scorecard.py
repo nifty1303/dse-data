@@ -88,7 +88,9 @@ def score(sig, m):
         res.loc[np.isnan(base) | np.isnan(tgt) | np.isnan(stp), ["status", "outcome"]] = ["no data", ""]
         out.append(res)
     sc = sig.merge(pd.concat(out), on=["date", "symbol"], how="left")
-    keep = ["date", "symbol", "verdict", "rank", "first_day", "phase", "hit", "sell", "price", "take_profit", "stop", "sell_by",
+    if "rank_old" not in sc:
+        sc["rank_old"] = np.nan
+    keep = ["date", "symbol", "verdict", "rank", "rank_old", "first_day", "phase", "hit", "sell", "price", "take_profit", "stop", "sell_by",
             "status", "outcome", "exit_date", "days", "result", "net", "now", "to_tp"]
     sc = sc[keep]
     for c in ["hit", "sell", "result", "net", "now", "to_tp"]:
@@ -132,3 +134,57 @@ def summary(sc, backtest=None, last_date=None):
             "next_close": (str(opens["sell_by"].min()) if len(opens) else None), "basis": basis,
             "settled_days": int(settled["date"].nunique()), "finished": int((sc["status"] == "closed").sum()),
             "by_tag": by_tag, "odds": odds, "backtest": backtest or [], "buys": rows}
+
+
+TOP_N, SECTOR_CAP = 5, 4
+
+
+def _top(g, col, sector, non_equity, n=TOP_N):
+    """A day's top n Buys by a rank column, as the site lists them (no bonds, at most 4 per sector)."""
+    g = g[(g["verdict"] == "Buy") & g[col].notna() & ~sector.reindex(g["symbol"]).isin(non_equity).values].sort_values(col)
+    out, count = [], {}
+    for _, r in g.iterrows():
+        sec = sector.get(r["symbol"])
+        if count.get(sec, 0) < SECTOR_CAP:
+            out.append(r)
+            count[sec] = count.get(sec, 0) + 1
+        if len(out) >= n:
+            break
+    return pd.DataFrame(out)
+
+
+def top_picks(sc, sector, non_equity, last_date, days_shown=15):
+    """Live record of the top 5 Buys each day, in the old order (lead) and the new one (pickrank).
+
+    Before the new order went live, the saved rank was the lead order, so it counts as "old".
+    From then on rank_old keeps the lead order and rank is the new one, so both are tracked on the same days."""
+    sc = sc.copy()
+    live = sc["rank_old"].notna()
+    start = str(sc.loc[live, "date"].min()) if live.any() else None
+    sc["r_old"] = np.where(live, sc["rank_old"], sc["rank"])
+    sc["r_new"] = np.where(live, sc["rank"], np.nan)
+    picks = {"old": [], "new": []}
+    days = []
+    for d, g in sc.groupby("date", sort=False):
+        row = {"date": str(d)}
+        for k, col in (("old", "r_old"), ("new", "r_new")):
+            t = _top(g, col, sector, non_equity)
+            if len(t):
+                picks[k].append(t)
+            row[k] = [{"symbol": r["symbol"], "status": r["status"], "outcome": r["outcome"],
+                       "result": None if pd.isna(r["result"]) else round(float(r["result"]), 4),
+                       "now": None if pd.isna(r["now"]) else round(float(r["now"]), 4)} for _, r in t.iterrows()]
+        if row["old"] or row["new"]:
+            days.append(row)
+    out = {"start": start, "n": TOP_N, "days": sorted(days, key=lambda r: r["date"], reverse=True)[:days_shown]}
+    for k, parts in picks.items():
+        x = pd.concat(parts) if parts else sc.iloc[:0]
+        if k == "old" and start:
+            x_same = x[x["date"].astype(str) >= start]
+        else:
+            x_same = x
+        closed = x[x["status"] == "closed"]
+        settled = closed[closed["sell_by"].astype(str) <= str(last_date)]
+        out[k] = {"all": _stats(closed), "settled": _stats(settled), "open": int((x["status"] == "open").sum()),
+                  "same_days": _stats(x_same[x_same["status"] == "closed"]), "same_open": int((x_same["status"] == "open").sum())}
+    return out

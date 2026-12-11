@@ -559,3 +559,6 @@ tr.hl td { font-weight: 700; background: var(--surface-2); }
   .sf-drill { margin-left: 0; }
 }
 .sf-gap { padding: 6px 6px 4px 38px; border-bottom: 1px solid var(--grid); font-style: italic; }
+.sf-leave { margin-top: 8px; padding: 8px 10px; border-radius: 8px; background: var(--sell-wash); color: var(--sell-ink); }
+.sf-leave .muted { color: inherit; opacity: .8; }
+.linkbtn { border: 0; background: none; padding: 0; color: inherit; text-decoration: underline; cursor: pointer; font: inherit; }

@@ -468,8 +468,9 @@
       const win = S.fwin || "week", key = S.fsort || "net", w = f[win], mk = w.market;
       const rows = Object.entries(w.sectors).sort((a, b) => (b[1][key] ?? -9) - (a[1][key] ?? -9));
       const maxNet = Math.max(...rows.map(([, v]) => Math.abs(v.net)), 1);
-      const all = opts.full || S.fall || rows.length <= 8;
-      const shown = (all ? rows : [...rows.slice(0, 5), null, ...rows.slice(-3)]).map((x, i) => x && [...x, rows.indexOf(x)]);
+      const all = S.fall || rows.length <= 3;
+      const shown = (all ? rows : rows.slice(0, 3)).map(x => [...x, rows.indexOf(x)]);
+      const leaving = Object.entries(w.sectors).filter(([, v]) => v.net < 0 && v.net_pct <= -0.08).sort((a, b) => a[1].net - b[1].net).slice(0, 3);
       const segBtn = (v, label, sub) => h("button", { type: "button", class: win === v ? "on" : null, onclick: () => { S.fwin = v; draw(); } }, label, h("small", null, sub));
       const ins = rows.filter(([, v]) => v.net > 0).length;
       box.textContent = "";
@@ -491,7 +492,6 @@
           h("span", null, "#"), h("span", null, "Sector"), h("span", null, "Net money (out ← → in)"), h("span", { class: "r" }, "Net %"),
           h("span", { class: "r" }, "Share of market"), h("span", null, "Shares up / down"), h("span", { class: "r" }, "Avg price")),
         h("div", { class: "sf-rows" }, shown.map(x => {
-          if (!x) return [h("div", { class: "sf-gap small muted" }, `… ${rows.length - 8} more in between · weakest:`)];
           const [name, v, i] = x;
           const open = S.fopen === name;
           const wd = Math.abs(v.net) / maxNet * 30;
@@ -510,7 +510,11 @@
             h("span", { class: "r num " + (v.ret >= 0 ? "up" : "down") }, spct(v.ret)));
           return open ? [row, flowDrill(name, v, w)] : [row];
         }).flat()),
-        !all ? h("button", { type: "button", class: "chip sf-more", onclick: () => { S.fall = true; draw(); } }, `Show all ${rows.length} sectors`) : null,
+        !all && leaving.length ? h("div", { class: "sf-leave small" }, h("b", null, "⚠ Money leaving: "),
+          leaving.map(([n, v], i) => [i ? ", " : "", h("button", { type: "button", class: "linkbtn", onclick: () => { S.fall = true; S.fopen = n; draw(); } }, `${n} (${smn(v.net)})`)]).flat(),
+          h("span", { class: "muted" }, ". In the backtest, the 3 sectors with the most money leaving over a week lagged the market by about 0.5% the next week.")) : null,
+        rows.length > 3 ? h("button", { type: "button", class: "chip sf-more", "aria-expanded": String(all),
+          onclick: () => { S.fall = !S.fall; if (!S.fall) S.fopen = null; draw(); } }, all ? "Show top 3 only ▴" : `See all ${rows.length} sectors ▾`) : null,
         h("details", { class: "sf-foot", open: opts.full ? "" : null },
           h("summary", null, "Rotation map: last 8 weeks"), flowMap(f)),
         h("details", { class: "sf-foot" }, h("summary", null, "How this is measured"),
@@ -520,7 +524,12 @@
             "Net money = in minus out; net % = net as a share of the sector's turnover. Share of market = the sector's slice of all trading, " +
             "against the same number of sessions before (a rising slice means money is moving toward it even in a quiet market). " +
             "Shares up / down and Avg price are over the window. Weeks run Sunday to Thursday. Click a sector for its daily flow and the shares behind it. " +
-            "This reads the mood; it is not a buy signal on its own."))].filter(Boolean));
+            "This reads the mood; it is not a buy signal on its own."),
+          h("p", { class: "small", style: "margin:8px 0 0;max-width:820px" }, h("b", null, "Backtest (Apr 2025 – Nov 2026, 379 days): "),
+            "the 3 sectors with the most money coming in over a week did about the same as the market afterwards (−0.1% next week, +0.5% next 2 weeks, not reliable). " +
+            "The 3 sectors with the most money leaving lagged the market by 0.5% the next week and 0.6% over 2 weeks, in both halves of the test. " +
+            "3-week flow, rising share of turnover and sectors flipping from outflow to inflow gave no edge; the sectors that had risen most over 3 weeks slightly lagged after. " +
+            "So use inflow to see what the market is doing now, and outflow as a warning; neither picks the next riser on its own."))].filter(Boolean));
     };
     draw();
     return box;

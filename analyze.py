@@ -28,12 +28,12 @@ import warnings
 import numpy as np
 import pandas as pd
 
-from analysis import backtest, expected as E, features, model, portfolio, prep, report, scorecard, seasonal, spikes
+from analysis import backtest, expected as E, features, model, pickrank, portfolio, prep, report, scorecard, seasonal, spikes
 
 SITE_DATA = "site/data"
 SIGNALS_CSV = "data/signals.csv"
 SIGNAL_COLS = ["date", "symbol", "horizon", "buy", "sell", "move", "direction", "exp", "hit", "phase", "conf", "verdict", "rank",
-               "price", "take_profit", "stop", "sell_by"]   # the plan as shown that day, so each call can be scored later
+               "price", "take_profit", "stop", "sell_by", "rank_old"]   # the plan as shown that day, so each call can be scored later
 SCORECARD_CSV = "data/scorecard.csv"
 PORTFOLIO_CSV = "data/portfolio.csv"
 SPIKES_CSV = "data/spike_study.csv"
@@ -74,6 +74,20 @@ def build_table(t, panel_day, goal, flat_avg):
     t["retest_failed"] = (p["rt_state"] == -1) & (t["verdict"] == "Buy")
     t["rank_score"] = t["tier"] + t["lead"] - RETEST_PENALTY * t["retest_failed"] + 1e-6 * t["conf"]
     t["sell_score"] = (2 - t["tier"]) - t["lead"] + 1e-6 * t["conf"]
+    t["rank"] = t["rank_score"].rank(ascending=False, method="first").astype(int)
+    for k in pickrank.PANEL_COLS:                                                # inputs of the Buy-list order
+        t[k] = p[k]
+    return t
+
+
+def apply_pick(t, pick):
+    """Order the Buys by pick_score (pickrank: trained on what past Buys really made) instead of lead.
+    rank_old keeps the lead order, so the live record can compare the two."""
+    t = t.copy()
+    t["rank_old"] = t["rank"]
+    t["pick_score"] = pick.reindex(t.index)
+    buy = (t["verdict"] == "Buy") & t["pick_score"].notna()
+    t.loc[buy, "rank_score"] = (t["tier"] + t["pick_score"].clip(0, 0.999) - RETEST_PENALTY * t["retest_failed"] + 1e-6 * t["conf"])[buy]
     t["rank"] = t["rank_score"].rank(ascending=False, method="first").astype(int)
     return t
 
@@ -209,6 +223,13 @@ def main():
     tcheck = tag_check(tables_all, lab, res, shares)
     deciles = edge_deciles(tables_all, lab, res, shares)
     rcheck = room_check(tables_all, lab, res, shares)
+    wf = pickrank.walk_forward(tables_all, res_w, list(m.dates), days, shares)
+    pick_mdl = pickrank.fit_live(tables_all, res_w, list(m.dates), days, shares)
+    pcheck = pickrank.check(tables_all, wf, res_w, lab_w, shares, info["sector"], prep.NON_EQUITY, RETEST_PENALTY)
+    for k in ("old", "new"):
+        r = pcheck[k]
+        if r["n"]:
+            log(f"  top {pickrank.TOP_N} Buys by {k} order, {pcheck['days']} unseen days: n={r['n']}, target first {r['target']:.0%}, stop first {r['stop']:.0%}, avg trade {r['gross']:+.2%}")
     for k, r in rcheck.items():
         log(f"  Buy, resistance {k:6s} n={r['n']}: target first {r['target']:.0%}, stop first {r['stop']:.0%}, avg trade {r['gross']:+.2%}")
     fcheck = flow_check(ex["wide"], tables_all, lab_w, res_w, shares)
@@ -234,6 +255,7 @@ def main():
         for d in prob.index.get_level_values("date").unique():
             pd_ = panel.xs(d, level="date")
             t = build_table(model.day_table(prob.xs(d, level="date"), pd_, btype.loc[d], info), pd_, goal, flat_avg)
+            t = apply_pick(t, pickrank.score(pick_mdl, t))
             t["path_lo"] = t["exp"] + (q25 - q50).reindex(t.index).fillna(0)
             t["path_hi"] = t["exp"] + (q75 - q50).reindex(t.index).fillna(0)
             out[d] = t
@@ -245,6 +267,7 @@ def main():
     extra = {
         "goal": goal, "buy_lead": E.BUY_LEAD, "junk_lead": E.JUNK_LEAD, "sell_dev": E.SELL_DEV, "no_buy_phases": list(E.NO_BUY_PHASES), "cost": E.COST, "base_target": base_t, "base_stop": base_s,
         "flat_avg": flat_avg, "verdict_check": tcheck, "deciles": deciles, "room_check": rcheck, "flow_check": fcheck,
+        "pick_check": pcheck, "pick_weights": pickrank.weights(pick_mdl), "retest_penalty": RETEST_PENALTY,
         "sell_by": (pd.Timestamp(today) + pd.Timedelta(days=1) + pd.DateOffset(months=1)).strftime("%Y-%m-%d"),   # bought next session
         "phase_text": E.PHASE_TEXT,
         "base": cal_live["base"], "month_raw": cal_live["month_raw"], "weekday_raw": cal_live["weekday_raw"],
@@ -257,7 +280,10 @@ def main():
     sig = save_signals(tables, today, m, panel)
     sc = scorecard.score(sig[sig["horizon"] == key], m)
     sc.to_csv(SCORECARD_CSV, index=False)
-    report._dump(scorecard.summary(sc, tcheck, today), f"{args.out}/scorecard.json")
+    scj = scorecard.summary(sc, tcheck, today)
+    scj["top_picks"] = scorecard.top_picks(sc, info["sector"], prep.NON_EQUITY, today)
+    scj["pick_check"] = pcheck
+    report._dump(scj, f"{args.out}/scorecard.json")
     log(f"live record: {(sc['status'] == 'closed').sum()} calls closed, {(sc['status'] == 'open').sum()} open")
     lots = portfolio.build_all(sig, m)
     lots.to_csv(PORTFOLIO_CSV, index=False)
@@ -305,7 +331,7 @@ def seasonal_page(t, m, close_all, today, out):
 def save_signals(tables, date, m, panel):
     parts = []
     for key, t in tables.items():
-        rec = t.reindex(columns=["buy", "sell", "move", "direction", "exp", "hit", "phase", "conf", "verdict", "rank"]).round(4)
+        rec = t.reindex(columns=["buy", "sell", "move", "direction", "exp", "hit", "phase", "conf", "verdict", "rank", "rank_old"]).round(4)
         price = m.raw_close.iloc[-1].reindex(t.index)
         rec["price"] = price
         rec["take_profit"] = price * (1 + t["target_dist"])

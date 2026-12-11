@@ -321,7 +321,7 @@
       ` for ${m.days} session${m.days === 1 ? "" : "s"}: ${pct(Math.abs(m.flow))} net turnover on ${m.flow >= 0 ? "up" : "down"} days, volume ${num(m.volx, 1)}× normal, price in a ${pct(m.box)} box`));
     if (t && t.state) bits.push(h("span", null, h("b", { class: t.state > 0 ? "up" : "down" }, t.state > 0 ? "Retest holding" : "Retest failed"),
       t.state > 0 ? `: back at the Tk ${num(t.level)} breakout level of ${t.date} and holding above it (close ${spct(t.dist, 1)})`
-        : `: closed ${pct(Math.abs(t.dist), 1)} under the Tk ${num(t.level)} breakout level of ${t.date}` + (r.s && r.s.retest_down ? ", so it is ranked 10 points lower among Buys" : "")));
+        : `: closed ${pct(Math.abs(t.dist), 1)} under the Tk ${num(t.level)} breakout level of ${t.date}` + (r.s && r.s.retest_down ? ", so it is ranked lower among Buys" : "")));
     if (!bits.length) return null;
     return h("div", { class: "flowline small" }, ...bits.flatMap((b, i) => i ? [" · ", b] : [b]));
   }
@@ -1096,6 +1096,40 @@
     return out;
   }
 
+  // ---------- Live record of the top 5 Buys each day: old order (lead) vs new order (trained on what past Buys made)
+  function topPicksLive(L) {
+    const T = L.top_picks, C = L.pick_check;
+    if (!T) return null;
+    const st = (s, k) => (s && s.n ? k(s) : "–");
+    const row = (name, x, s, open) => h("tr", { style: "cursor:default" }, h("td", null, name),
+      h("td", { class: "r" }, (s ? s.n : 0).toLocaleString()), h("td", { class: "r g" }, st(s, s => pct(s.target))), h("td", { class: "r rd" }, st(s, s => pct(s.stop))),
+      h("td", { class: "r" }, st(s, s => num(s.days, 1))), h("td", { class: "r " + (s && s.n ? (s.net >= 0 ? "up" : "down") : "") }, st(s, s => spct(s.net, 2))),
+      h("td", { class: "r" }, String(open || 0)),
+      h("td", { class: "r small muted" }, x ? `${pct(x.target)} / ${pct(x.stop)} / ${spct(x.gross, 2)}` : "–"));
+    const OUTC = { "Take-profit": "up", Stop: "down", "Sell-by": "" };
+    const chip = p => h("span", { class: "small " + (p.status === "closed" ? OUTC[p.outcome] : "muted"), style: "margin-right:8px;white-space:nowrap",
+      title: p.status === "closed" ? `${p.outcome} ${spct(p.result, 1)}` : `open, ${spct(p.now, 1)} so far` },
+      p.symbol + (p.status === "closed" ? (p.outcome === "Take-profit" ? " ✓" : p.outcome === "Stop" ? " ✗" : " ·") : ""));
+    return h("div", null,
+      h("h2", null, `Top ${T.n} Buys each day: old order vs new order`),
+      h("p", { class: "sub" }, "The Buy list is ordered by a model trained on how much past Buys really made " +
+        "(retrained every month on finished trades only), instead of by lead alone. Both orders' top " + T.n + " are saved every day and scored here with the same rules. " +
+        (T.start ? `The new order went live on ${Charts.fmtDate(T.start)}; before that only the old order exists. ` : "") +
+        "The last column is the walk-forward backtest on unseen days" + (C && C.first ? ` (${Charts.fmtDate(C.first)} – ${Charts.fmtDate(C.last)}, ${C.days} days)` : "") + ": take-profit first / stop first / average trade."),
+      h("div", { class: "tbl-wrap" }, h("table", null,
+        h("thead", null, h("tr", null, ["Top " + T.n, "Finished", "TP first", "Stop first", "Avg days", "Avg result", "Open", "Backtest"].map((c, i) => h("th", { class: i ? "r" : "" }, c)))),
+        h("tbody", null,
+          row("New order (live since " + (T.start ? Charts.fmtDate(T.start) : "–") + ")", C && C.new, T.new.all, T.new.open),
+          row("Old order, same days", C && C.old, T.old.same_days, T.old.same_open),
+          row("Old order, every saved day", null, T.old.all, T.old.open)))),
+      h("p", { class: "small muted", style: "margin-top:6px" }, "Finished includes trades that hit a level before their month was over, so early on it leans to the quick movers. ✓ take-profit, ✗ stop, · sold at sell-by, grey = still open."),
+      T.days.length ? h("div", { class: "tbl-wrap" }, h("table", null,
+        h("thead", null, h("tr", null, ["Date", "New order top " + T.n, "Old order top " + T.n].map(c => h("th", null, c)))),
+        h("tbody", null, T.days.map(d => h("tr", { style: "cursor:default" }, h("td", null, Charts.fmtDate(d.date)),
+          h("td", null, d.new.length ? d.new.map(chip) : h("span", { class: "small muted" }, "–")),
+          h("td", null, d.old.map(chip))))))) : null);
+  }
+
   // ---------- Live record: every saved call scored once its month is over
   async function viewLive() {
     if (!S.live) {
@@ -1133,6 +1167,7 @@
         h("thead", null, h("tr", null, ["Tag", "Finished", "TP first", "Stop first", "Neither", "Avg days", "Avg result", "Backtest"]
           .map((c, i) => h("th", { class: i ? "r" : "" }, c)))),
         h("tbody", null, L.by_tag.flatMap(v => [tagRow(v, v.first, "first day"), tagRow(v, v.all, "every day")])))),
+      topPicksLive(L),
       h("h2", null, "Do the odds come true?"),
       h("p", { class: "sub" }, "Finished calls grouped by their chance of reaching the take-profit first. If the odds are right, the actual rate should be close to the predicted one."),
       L.odds.length ? h("div", { class: "tbl-wrap" }, h("table", null,
@@ -1439,7 +1474,7 @@
         h("li", null, h("b", null, "Why it matters: "), "on unseen days, shares with a +15 lead that were below their usual level did much better (about +0.9% per trade) than those above it (about +0.2%), and shares 20%+ above their usual level lost about 0.3% per trade."),
         h("li", null, h("b", null, "Honest check: "), "on unseen days, Buys reached their take-profit first about 60% of the time and hit their stop first about 17% (a random share: about 51% and 26%), about +1.8% per trade. Sells hit their stop first 29% of the time and made only about +0.6% per trade. Commission is not counted."),
         h("li", null, h("b", null, "Confidence (0–100): "), "history, liquidity, cycle regularity and how clear-cut the odds are. Junk shares are scaled down by a quarter, dead ones by half."),
-        h("li", null, h("b", null, "Ranking: "), "Buys first, then Neutral, each ordered by lead; at most 4 per sector when showing all sectors.")),
+        h("li", null, h("b", null, "Ranking: "), "Buys first, ordered by a model trained on how much past Buys really made (it favours a farther take-profit, better odds and a price still under its usual level, and leans away from heavily traded and high-RSI shares; retrained every month on finished trades only); then Neutral, ordered by lead; at most 4 per sector when showing all sectors. The Live record page tracks the top 5 in this order and in the old lead order side by side.")),
       h("h2", null, "Trade plans"),
       h("ul", null,
         h("li", null, h("b", null, "Buy zone: "), "from about one normal day's move below today's price to half a day's move above it. Buying above the zone is chasing."),
@@ -1523,7 +1558,7 @@
         t && t.peak ? ["Highest close since", `Tk ${num(t.peak)}`] : null,
       ]),
       m && m.text ? h("p", { class: "small", style: "margin:8px 0 0" }, m.text) : null,
-      t && t.text ? h("p", { class: "small", style: "margin:6px 0 0" }, t.text, d.s && d.s.retest_down ? h("b", { class: "down" }, " Ranked 10 points lower among Buys.") : null) : null,
+      t && t.text ? h("p", { class: "small", style: "margin:6px 0 0" }, t.text, d.s && d.s.retest_down ? h("b", { class: "down" }, " Ranked lower among Buys.") : null) : null,
       sp && sp.text ? h("p", { class: "small", style: "margin:6px 0 0" }, sp.text) : null,
       ev.all ? h("details", { class: "small", style: "margin-top:8px" }, h("summary", null, "How these readings did before"),
         h("div", { class: "tbl-wrap" }, h("table", { class: "tbl small" }, h("thead", null, h("tr", null, h("th", null, "Reading"), h("th", { class: "r" }, "Cases"), h("th", { class: "r" }, "Take-profit first"),
@@ -1534,7 +1569,7 @@
         h("p", { class: "muted" }, "Each case is a share on a day with that reading, traded with that day's plan (its own take-profit and stop, up to 20 sessions). ",
           "\"Month vs avg share\" compares its result with the average share bought the same day, so a good or bad market doesn't flatter it. ",
           "So far none of these readings beat the average share by much: they describe what the money is doing, they are not a buy signal on their own. ",
-          "A failed retest has done worst, so a Buy with one is ranked 10 points lower among Buys (it keeps its tag). The others are not used in the tag or ranking.")) : null,
+          "A failed retest has done worst, so a Buy with one is ranked lower among Buys (it keeps its tag). The others are not used in the tag or ranking.")) : null,
       h("div", { class: "small muted", style: "margin-top:6px" },
         "Accumulation: over the last 20 sessions the price stayed in a box under 12% tall (between −5% and +8% overall), turnover ran above its 6-month norm, and at least 20% more turnover came on up days than on down days. Strong: also closes mostly near the day's high and bigger trades than usual. Distribution is the mirror. Each is flagged only after it has held 3 sessions in a row, and only while closes are not mostly near the day's low (buying) or high (selling). ",
         "Retest: after a volume-backed breakout 3–30 sessions ago the price ran 3%+ above the level it cleared, then today's low came back to within 3% of it and it closed no more than 1% under it. Failed: it closed 3%+ under that level in the last 5 sessions. ",

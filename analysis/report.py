@@ -580,7 +580,7 @@ def build(m, panel, ex, H, market_mood, out_dir, run_kind):
         if smi and smi["state"]:
             rationale.append(smi["text"])
         if rti and rti.get("text"):
-            rationale.append(rti["text"] + (" Because of that it is ranked 10 points lower among Buys." if r.get("retest_failed") else ""))
+            rationale.append(rti["text"] + (" Because of that it is ranked lower among Buys." if r.get("retest_failed") else ""))
         spi = spring_info(pt.loc[sym], price, dates)
         if spi:
             rationale.append(spi["text"])

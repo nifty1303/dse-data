@@ -7,7 +7,7 @@ import os
 import numpy as np
 import pandas as pd
 
-from . import model as M
+from . import model as M, sectorflow
 from .features import HORIZONS, MODEL_ANGLES
 
 TYPE_LABEL = {"cycler": "Steady cycler", "trender": "Trender", "junk": "Operator / junk",
@@ -681,7 +681,7 @@ def build(m, panel, ex, H, market_mood, out_dir, run_kind):
     _dump({
         "asof": str(today), "run": run_kind,
         "generated": pd.Timestamp.now(tz="Asia/Dhaka").strftime("%Y-%m-%d %H:%M"),
-        "mood": market_mood, "horizons": horizons, "stocks": stocks,
+        "mood": market_mood, "flow": sectorflow.build(m), "horizons": horizons, "stocks": stocks,
         "types": {TYPE_LABEL[k]: int(v) for k, v in btype.loc[today].value_counts().items() if k in TYPE_LABEL},
         "universe": len(stocks),
     }, f"{out_dir}/summary.json")

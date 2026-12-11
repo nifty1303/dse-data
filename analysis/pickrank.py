@@ -69,11 +69,11 @@ def score(mdl, t):
 
 
 def walk_forward(tables, res_w, dates, days, universe):
-    """{day: pick_score} for unseen days, each from a model that saw only Buys finished before that day."""
+    """({day: pick_score}, {day: model}) for unseen days, each from a model that saw only Buys finished before that day."""
     X, y, d_ = _rows(tables, res_w, days, universe)
-    out, mdl, last_fit = {}, None, None
+    out, models, mdl, last_fit = {}, {}, None, None
     if X is None:
-        return out
+        return out, models
     pos = {d: i for i, d in enumerate(dates)}
     finished = np.array([pos[d] + days for d in d_])        # session on which each Buy's month is over
     for d in sorted(tables):
@@ -84,7 +84,8 @@ def walk_forward(tables, res_w, dates, days, universe):
                 mdl, last_fit = fit(X[known], y[known]), i
         if mdl is not None:
             out[d] = score(mdl, tables[d])
-    return out
+            models[d] = mdl
+    return out, models
 
 
 def fit_live(tables, res_w, dates, days, universe):

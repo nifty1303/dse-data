@@ -201,7 +201,7 @@
         pl("Stop-loss", `Tk ${num(p.stop)}`, spct(-p.risk_pct), "down"),
         pl("Reward : risk", `${num(p.rr, 1)} : 1`, p.rr_label, "rr rr-" + p.rr_label.split(" ")[0].toLowerCase()),
         pl("Sell by", p.sell_by, "latest exit")),
-      h("p", { class: "small" }, h("b", null, "Rules: "), `place a sell order at Tk ${num(p.take_profit)} (${spct(p.reward_pct)}; ${p.tp_basis}); it fills as soon as the day's high reaches it, any day, no need to wait for the month end. ` +
+      h("p", { class: "small" }, h("b", null, "Rules: "), `place a sell order at Tk ${num(p.take_profit)} (${spct(p.reward_pct)}; ${p.tp_basis}); shares bought can't be sold for the next 2 sessions, so from the 3rd session on it fills as soon as the day's high reaches it, no need to wait for the month end. ` +
         `Exit if a close falls to Tk ${num(p.stop)} or lower. If neither happens, sell by ${p.sell_by}.`),
       rationaleBlock(o),
       h("div", { class: "sizer" },
@@ -1102,35 +1102,53 @@
   // ---------- Live record of the top 5 Buys each day: old order (lead) vs new order (trained on what past Buys made)
   function topPicksLive(L) {
     const T = L.top_picks, C = L.pick_check;
-    if (!T) return null;
+    if (!T || !T.old || !T.old.all) return null;
     const st = (s, k) => (s && s.n ? k(s) : "–");
-    const row = (name, x, s, open) => h("tr", { style: "cursor:default" }, h("td", null, name),
-      h("td", { class: "r" }, (s ? s.n : 0).toLocaleString()), h("td", { class: "r g" }, st(s, s => pct(s.target))), h("td", { class: "r rd" }, st(s, s => pct(s.stop))),
-      h("td", { class: "r" }, st(s, s => num(s.days, 1))), h("td", { class: "r " + (s && s.n ? (s.net >= 0 ? "up" : "down") : "") }, st(s, s => spct(s.net, 2))),
-      h("td", { class: "r" }, String(open || 0)),
-      h("td", { class: "r small muted" }, x ? `${pct(x.target)} / ${pct(x.stop)} / ${spct(x.gross, 2)}` : "–"));
+    const cells = (s, open) => [h("td", { class: "r" }, (s ? s.n : 0).toLocaleString()), h("td", { class: "r g" }, st(s, s => pct(s.target))),
+      h("td", { class: "r rd" }, st(s, s => pct(s.stop))), h("td", { class: "r" }, st(s, s => num(s.days, 1))),
+      h("td", { class: "r " + (s && s.n ? (s.net >= 0 ? "up" : "down") : "") }, st(s, s => spct(s.net, 2))), h("td", { class: "r" }, open == null ? "" : String(open))];
+    const SRC = [["all", "Every day"], ["reconstructed", "Reconstructed"], ["backfilled", "Backfilled"], ["live", "Live"]];
+    const SRC_TXT = { reconstructed: "rebuilt from the walk-forward odds and model", backfilled: "old = what the site showed, new = scored as it stood that day", live: "both saved by the site that day" };
     const OUTC = { "Take-profit": "up", Stop: "down", "Sell-by": "" };
     const chip = p => h("span", { class: "small " + (p.status === "closed" ? OUTC[p.outcome] : "muted"), style: "margin-right:8px;white-space:nowrap",
       title: p.status === "closed" ? `${p.outcome} ${spct(p.result, 1)}` : `open, ${spct(p.now, 1)} so far` },
       p.symbol + (p.status === "closed" ? (p.outcome === "Take-profit" ? " ✓" : p.outcome === "Stop" ? " ✗" : " ·") : ""));
+    const live = T.start ? Charts.fmtDate(T.start) : "–";
+    const rows = SRC.filter(([k]) => T.new[k] && T.new[k].days).flatMap(([k, name]) => ["new", "old"].map(o =>
+      h("tr", { style: "cursor:default" + (k === "all" ? ";font-weight:600" : "") },
+        h("td", null, `${o === "new" ? "New" : "Old"} order · ${name}`, h("span", { class: "small muted" }, ` (${T[o][k].days} day${T[o][k].days === 1 ? "" : "s"}${SRC_TXT[k] ? ", " + SRC_TXT[k] : ""})`)),
+        ...cells(T[o][k].finished, T[o][k].open))));
+    const better = (a, b) => a && b && a.n && b.n ? (a.net > b.net ? "up" : "") : "";
+    const [shown, setShown] = [S.tpDays || 30, n => { S.tpDays = n; route(); }];
     return h("div", null,
       h("h2", null, `Top ${T.n} Buys each day: old order vs new order`),
-      h("p", { class: "sub" }, "The Buy list is ordered by a model trained on how much past Buys really made " +
-        "(retrained every month on finished trades only), instead of by lead alone. Both orders' top " + T.n + " are saved every day and scored here with the same rules. " +
-        (T.start ? `The new order went live on ${Charts.fmtDate(T.start)}; before that only the old order exists. ` : "") +
-        "The last column is the walk-forward backtest on unseen days" + (C && C.first ? ` (${Charts.fmtDate(C.first)} – ${Charts.fmtDate(C.last)}, ${C.days} days)` : "") + ": take-profit first / stop first / average trade."),
+      h("p", { class: "sub" }, "The Buy list is ordered by a model trained on how much past Buys really made (retrained every month on finished trades only); the old order was by lead. " +
+        `Both orders' top ${T.n} are scored with the same rules on the same days, from ${Charts.fmtDate(T.first)} (the first day the model had enough finished trades to learn from). ` +
+        `The new order went live on ${live}. Days before that are filled in without using anything from later: from ${Charts.fmtDate(L.first_signal)} the site saved its calls, so the old order is what it really showed ` +
+        "and the new order is those saved calls scored by the model as it stood that day (backfilled); before that, both orders are rebuilt from the walk-forward odds and model (reconstructed). " +
+        "Every trade is held at least 2 sessions (shares bought can't be sold before the 3rd session), then sold at the take-profit, the stop or the sell-by date."),
       h("div", { class: "tbl-wrap" }, h("table", null,
-        h("thead", null, h("tr", null, ["Top " + T.n, "Finished", "TP first", "Stop first", "Avg days", "Avg result", "Open", "Backtest"].map((c, i) => h("th", { class: i ? "r" : "" }, c)))),
-        h("tbody", null,
-          row("New order (live since " + (T.start ? Charts.fmtDate(T.start) : "–") + ")", C && C.new, T.new.all, T.new.open),
-          row("Old order, same days", C && C.old, T.old.same_days, T.old.same_open),
-          row("Old order, every saved day", null, T.old.all, T.old.open)))),
-      h("p", { class: "small muted", style: "margin-top:6px" }, "Finished includes trades that hit a level before their month was over, so early on it leans to the quick movers. ✓ take-profit, ✗ stop, · sold at sell-by, grey = still open."),
-      T.days.length ? h("div", { class: "tbl-wrap" }, h("table", null,
-        h("thead", null, h("tr", null, ["Date", "New order top " + T.n, "Old order top " + T.n].map(c => h("th", null, c)))),
-        h("tbody", null, T.days.map(d => h("tr", { style: "cursor:default" }, h("td", null, Charts.fmtDate(d.date)),
-          h("td", null, d.new.length ? d.new.map(chip) : h("span", { class: "small muted" }, "–")),
-          h("td", null, d.old.map(chip))))))) : null);
+        h("thead", null, h("tr", null, ["Top " + T.n, "Finished", "TP first", "Stop first", "Avg days", "Avg result", "Open"].map((c, i) => h("th", { class: i ? "r" : "" }, c)))),
+        h("tbody", null, rows))),
+      C && C.new ? h("p", { class: "small muted", style: "margin-top:6px" }, `Walk-forward backtest over every unseen day (${Charts.fmtDate(C.first)} – ${Charts.fmtDate(C.last)}, ${C.days} days): new order ${pct(C.new.target)} take-profit / ${pct(C.new.stop)} stop / ${spct(C.new.gross, 2)} a trade; old order ${pct(C.old.target)} / ${pct(C.old.stop)} / ${spct(C.old.gross, 2)}. ` +
+        "Finished includes recent trades that already hit a level, which lean to the quick movers.") : null,
+      T.months && T.months.length ? h("div", null,
+        h("h3", null, "Month by month (finished trades, by the month they were bought)"),
+        h("div", { class: "tbl-wrap" }, h("table", null,
+          h("thead", null, h("tr", null, ["Month", "Days", "New: TP / stop", "New avg", "Old: TP / stop", "Old avg"].map((c, i) => h("th", { class: i ? "r" : "" }, c)))),
+          h("tbody", null, T.months.map(r => h("tr", { style: "cursor:default" }, h("td", null, r.month), h("td", { class: "r" }, String(r.days)),
+            h("td", { class: "r small" }, `${pct(r.new.target)} / ${pct(r.new.stop)}`), h("td", { class: "r " + (r.new.net >= 0 ? "up" : "down") }, spct(r.new.net, 2)),
+            h("td", { class: "r small" }, `${pct(r.old.target)} / ${pct(r.old.stop)}`), h("td", { class: "r " + (r.old.net >= 0 ? "up" : "down") }, spct(r.old.net, 2)))))))) : null,
+      T.days.length ? h("div", null,
+        h("h3", null, "Day by day"),
+        h("div", { class: "tbl-wrap" }, h("table", null,
+          h("thead", null, h("tr", null, ["Date", "New order top " + T.n, "Old order top " + T.n].map(c => h("th", null, c)))),
+          h("tbody", null, T.days.slice(0, shown).map(d => h("tr", { style: "cursor:default" }, h("td", { style: "white-space:nowrap" }, Charts.fmtDate(d.date),
+              d.source === "live" ? null : h("div", { class: "small muted" }, d.source)),
+            h("td", null, d.new.length ? d.new.map(chip) : h("span", { class: "small muted" }, "–")),
+            h("td", null, d.old.map(chip))))))),
+        h("p", { class: "small muted" }, "✓ take-profit, ✗ stop, · sold at sell-by, grey = still open. ",
+          shown < T.days.length ? h("button", { class: "chip", onclick: () => setShown(T.days.length) }, `Show all ${T.days.length} days`) : null)) : null);
   }
 
   // ---------- Live record: every saved call scored once its month is over
@@ -1449,7 +1467,7 @@
       h("h1", null, "How the scores work"),
       p("Everything here comes only from DSE prices, volumes and trades plus the weekly company snapshot. No news, no opinions."),
       h("h2", null, "The plan"),
-      p("Your goal: at least +5% within the next month. Buy today (or at the next session) and keep a sell order at the share's take-profit (it fills when the day's high gets there, any day), or exit on a close at its own stop-loss. If neither is reached, sell by the sell-by date one month later."),
+      p("Your goal: at least +5% within the next month. Buy today (or at the next session) and keep a sell order at the share's take-profit (shares can't be sold for the next 2 sessions; from the 3rd session on it fills when the day's high gets there), or exit on a close at its own stop-loss. If neither is reached, sell by the sell-by date one month later."),
       h("h2", null, "Take-profit: set per share, never below +5%"),
       h("ul", null,
         h("li", null, "Just under the nearest resistance above the price: its 3-month high, its usual price level, or the top of its 2-year regular range."),

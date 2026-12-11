@@ -117,20 +117,28 @@ SELL_DEV = 0.20       # Sell: stop more likely first while the price is at or ab
                       #       or the price is 20%+ above its usual level without a +15 lead
 
 
-def race(close, days, goal, stop, high=None):
+SETTLE = 2            # a share bought today can't be sold in the next 2 sessions (DSE settlement): the
+                      # take-profit and stop only count from the 3rd session after buying
+
+
+def race(close, days, goal, stop, high=None, with_days=False, settle=SETTLE):
     """Per day and share: +1 if its take-profit came first, -1 if its stop came first, 0 if neither; and the trade result.
 
     The take-profit is a resting sell order, so it counts as reached when the day's high gets
     there (sold at the take-profit even if the share closes lower). The stop is checked on the
     close. When both happen on the same day the take-profit filled first, during the session.
+    Neither counts in the first `settle` sessions after buying (the shares can't be sold yet).
+    with_days: also return the session of the exit (1 = the session after buying).
     """
     cv, sv, gv = close.values, stop.values, goal.values
     hv = cv if high is None else high.reindex_like(close).values
     lab = np.full(cv.shape, np.nan)
     res = np.full(cv.shape, np.nan)
+    held = np.full(cv.shape, np.nan)
     for t in range(len(close) - days):
         path = cv[t + 1:t + days + 1] / cv[t] - 1
         up, dn = hv[t + 1:t + days + 1] / cv[t] - 1 >= gv[t], path <= -sv[t]
+        up[:settle], dn[:settle] = False, False
         iu = np.where(up.any(0), up.argmax(0), days + 1)
         idn = np.where(dn.any(0), dn.argmax(0), days + 1)
         l = np.where(iu <= idn, 1.0, -1.0)
@@ -138,8 +146,10 @@ def race(close, days, goal, stop, high=None):
         l[np.isnan(cv[t]) | np.isnan(path[-1]) | np.isnan(sv[t]) | np.isnan(gv[t])] = np.nan
         lab[t] = l
         res[t] = np.where(l == 1, gv[t], np.where(l == -1, -sv[t], path[-1]))
-    return (pd.DataFrame(lab, index=close.index, columns=close.columns),
-            pd.DataFrame(res, index=close.index, columns=close.columns))
+        held[t] = np.where(l == 1, iu + 1, np.where(l == -1, idn + 1, days))
+    out = (pd.DataFrame(lab, index=close.index, columns=close.columns),
+           pd.DataFrame(res, index=close.index, columns=close.columns))
+    return out + (pd.DataFrame(held, index=close.index, columns=close.columns),) if with_days else out
 
 
 def trade_value(pt, ps, goal, stop, flat_avg):

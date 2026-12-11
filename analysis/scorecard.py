@@ -2,7 +2,8 @@
 Live record: every saved call in data/signals.csv, scored by what really happened.
 
 Each call is the site's 1-month plan as it stood that day: bought at that day's close,
-sold on the first day the high reaches the take-profit (a resting sell order), or on the
+held at least 2 sessions (DSE settlement: shares bought can't be sold before the 3rd session),
+then sold on the first day the high reaches the take-profit (a resting sell order), or on the
 first close at or below the stop, or at the close of the last session on or before the
 sell-by date. These are the backtest's rules, so live results compare directly with it.
 
@@ -13,7 +14,7 @@ for a stop. A call is "open" until it hits a level or its sell-by date has passe
 import numpy as np
 import pandas as pd
 
-from .expected import COST
+from .expected import COST, SETTLE
 
 PLAN_COLS = ["price", "take_profit", "stop", "sell_by"]
 BUCKETS = [0, 0.4, 0.5, 0.6, 0.7, 1.01]
@@ -69,6 +70,7 @@ def score(sig, m):
         cl = m.close.loc[fut].reindex(columns=syms).values / base - 1
         n = len(fut)
         up, dn = hi >= tgt, cl <= -stp
+        up[:SETTLE], dn[:SETTLE] = False, False          # can't sell in the first 2 sessions after buying
         iu = np.where(up.any(0), up.argmax(0), n) if n else np.zeros(len(syms), int)
         idn = np.where(dn.any(0), dn.argmax(0), n) if n else np.zeros(len(syms), int)
         done = last >= sb
@@ -137,54 +139,100 @@ def summary(sc, backtest=None, last_date=None):
 
 
 TOP_N, SECTOR_CAP = 5, 4
+OUTCOME = {1: "Take-profit", -1: "Stop", 0: "Sell-by"}
 
 
-def _top(g, col, sector, non_equity, n=TOP_N):
-    """A day's top n Buys by a rank column, as the site lists them (no bonds, at most 4 per sector)."""
-    g = g[(g["verdict"] == "Buy") & g[col].notna() & ~sector.reindex(g["symbol"]).isin(non_equity).values].sort_values(col)
+def _capped(symbols, sector, non_equity, n=TOP_N):
+    """First n symbols as the site lists them: no bonds / debentures, at most 4 per sector."""
     out, count = [], {}
-    for _, r in g.iterrows():
-        sec = sector.get(r["symbol"])
-        if count.get(sec, 0) < SECTOR_CAP:
-            out.append(r)
-            count[sec] = count.get(sec, 0) + 1
+    for sym in symbols:
+        sec = sector.get(sym)
+        if sec in non_equity or count.get(sec, 0) >= SECTOR_CAP:
+            continue
+        out.append(sym)
+        count[sec] = count.get(sec, 0) + 1
         if len(out) >= n:
             break
-    return pd.DataFrame(out)
+    return out
 
 
-def top_picks(sc, sector, non_equity, last_date, days_shown=15):
-    """Live record of the top 5 Buys each day, in the old order (lead) and the new one (pickrank).
+def reconstruct(tables, scores, lab_w, res_w, held_w, sector, non_equity, before, universe, penalty=0.0):
+    """Top 5 in both orders on unseen days before the first saved day, from the walk-forward odds
+    (tables) and the walk-forward Buy-list model (scores): what the site would have listed with what
+    was known that day. Scored with the race (same take-profit / stop / 2-session hold / sell-by)."""
+    rows = []
+    for d, s in scores.items():
+        if str(d) >= str(before) or d not in res_w.index:
+            continue
+        t = tables[d]
+        b = t[(t["verdict"] == "Buy") & t.index.isin(universe)]
+        orders = {"old": list(b.sort_values("rank_score", ascending=False).index),
+                  "new": list((s.reindex(b.index) - penalty * b["retest_failed"]).sort_values(ascending=False).index)}
+        for k, syms in orders.items():
+            for sym in _capped(syms, sector, non_equity):
+                l = lab_w.at[d, sym]
+                if pd.isna(l):
+                    continue
+                rows.append({"date": str(d), "order": k, "symbol": sym, "status": "closed", "outcome": OUTCOME[int(l)],
+                             "result": float(res_w.at[d, sym]), "days": float(held_w.at[d, sym]), "now": np.nan})
+    return pd.DataFrame(rows, columns=["date", "order", "symbol", "status", "outcome", "result", "days", "now"])
 
-    Before the new order went live, the saved rank was the lead order, so it counts as "old".
-    From then on rank_old keeps the lead order and rank is the new one, so both are tracked on the same days."""
+
+def top_picks(sc, sector, non_equity, last_date, backfill=None, recon=None):
+    """Top 5 Buys every day in the old order (lead) and the new one (pickrank), scored with the same rules.
+
+    Three sources, oldest first:
+    - reconstructed: unseen days before the first saved call (walk-forward odds and model, see reconstruct)
+    - backfilled: saved days before the new order went live; the old order is what the site showed, the new
+      order is that day's saved calls scored by the model as it stood that day (analyze.backfill_picks)
+    - live: both orders saved by the site that day (rank = new order, rank_old = old order)."""
     sc = sc.copy()
     live = sc["rank_old"].notna()
     start = str(sc.loc[live, "date"].min()) if live.any() else None
     sc["r_old"] = np.where(live, sc["rank_old"], sc["rank"])
     sc["r_new"] = np.where(live, sc["rank"], np.nan)
-    picks = {"old": [], "new": []}
-    days = []
-    for d, g in sc.groupby("date", sort=False):
-        row = {"date": str(d)}
+    if backfill is not None and len(backfill):
+        bf = sc[["date", "symbol"]].merge(backfill.astype({"date": str}), on=["date", "symbol"], how="left")["r_bf"].values
+        sc["r_new"] = np.where(live, sc["r_new"], bf)
+    picks = []
+    for d, g in sc[sc["verdict"] == "Buy"].groupby("date", sort=False):
+        src = "live" if start is not None and str(d) >= start else "backfilled"
         for k, col in (("old", "r_old"), ("new", "r_new")):
-            t = _top(g, col, sector, non_equity)
-            if len(t):
-                picks[k].append(t)
+            gg = g[g[col].notna()].sort_values(col)
+            syms = _capped(list(gg["symbol"]), sector, non_equity)
+            x = gg.set_index("symbol").loc[syms, ["status", "outcome", "result", "days", "now"]].reset_index()
+            picks.append(x.assign(date=str(d), order=k, source=src))
+    p = pd.concat(picks) if picks else pd.DataFrame(columns=["date", "order", "symbol", "status", "outcome", "result", "days", "now", "source"])
+    if recon is not None and len(recon):
+        p = pd.concat([recon.assign(source="reconstructed"), p])
+    both = p.groupby("date")["order"].nunique()
+    p = p[p["date"].isin(both.index[both == 2])].reset_index(drop=True)   # only days with both orders, so they compare
+    p["net"] = p["result"] - COST
+
+    def stats(x):
+        closed = x[x["status"] == "closed"]
+        return {"finished": _stats(closed), "open": int((x["status"] == "open").sum()), "days": int(x["date"].nunique())}
+    out = {"start": start, "n": TOP_N, "first": str(p["date"].min()) if len(p) else None, "last": str(p["date"].max()) if len(p) else None}
+    for k in ("old", "new"):
+        x = p[p["order"] == k]
+        out[k] = {"all": stats(x), **{src: stats(x[x["source"] == src]) for src in ("reconstructed", "backfilled", "live")}}
+    months = []
+    closed_p = p[p["status"] == "closed"]
+    for mo, x in closed_p.groupby(closed_p["date"].str[:7]):
+        r = {"month": mo, "days": int(x["date"].nunique())}
+        for k in ("old", "new"):
+            y = x[x["order"] == k]
+            r[k] = {"n": int(len(y)), "target": float((y["outcome"] == "Take-profit").mean()), "stop": float((y["outcome"] == "Stop").mean()),
+                    "net": float(y["net"].mean())}
+        months.append(r)
+    out["months"] = months[::-1]
+    days = []
+    for d, x in p.groupby("date"):
+        row = {"date": d, "source": x["source"].iloc[0]}
+        for k in ("old", "new"):
             row[k] = [{"symbol": r["symbol"], "status": r["status"], "outcome": r["outcome"],
                        "result": None if pd.isna(r["result"]) else round(float(r["result"]), 4),
-                       "now": None if pd.isna(r["now"]) else round(float(r["now"]), 4)} for _, r in t.iterrows()]
-        if row["old"] or row["new"]:
-            days.append(row)
-    out = {"start": start, "n": TOP_N, "days": sorted(days, key=lambda r: r["date"], reverse=True)[:days_shown]}
-    for k, parts in picks.items():
-        x = pd.concat(parts) if parts else sc.iloc[:0]
-        if k == "old" and start:
-            x_same = x[x["date"].astype(str) >= start]
-        else:
-            x_same = x
-        closed = x[x["status"] == "closed"]
-        settled = closed[closed["sell_by"].astype(str) <= str(last_date)]
-        out[k] = {"all": _stats(closed), "settled": _stats(settled), "open": int((x["status"] == "open").sum()),
-                  "same_days": _stats(x_same[x_same["status"] == "closed"]), "same_open": int((x_same["status"] == "open").sum())}
+                       "now": None if pd.isna(r["now"]) else round(float(r["now"]), 4)} for _, r in x[x["order"] == k].iterrows()]
+        days.append(row)
+    out["days"] = days[::-1]
     return out

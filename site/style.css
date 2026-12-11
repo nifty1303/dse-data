@@ -587,3 +587,6 @@ tr.hl td { font-weight: 700; background: var(--surface-2); }
 .sf-surge-item { padding: 6px 8px; border-radius: 8px; background: var(--surface); border: 1px solid var(--border); line-height: 1.5; }
 .sf-surge-item.now { border-color: var(--s4); }
 .sf-alert > div { flex: 1; min-width: 0; }
+.sf-alerts { grid-template-columns: 1fr; }
+.sf-alert-row { display: grid; gap: 8px; align-items: stretch; }
+@media (max-width: 700px) { .sf-alert-row { grid-template-columns: 1fr !important; } }

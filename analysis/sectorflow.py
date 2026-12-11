@@ -124,7 +124,7 @@ def build(m):
 
 
 SURGE_X, SURGE_NET = 2.0, 0.30     # one session: turnover vs the sector's own last-40-session average, and net % of turnover
-SURGE_MAX = 6
+SURGE_MAX = 20
 
 
 def alerts(val, up_v, dn_v, sector, wk_of, keep):

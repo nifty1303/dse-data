@@ -488,13 +488,16 @@
     const groups = {};
     al.items.forEach(e => (groups[e.kind] = groups[e.kind] || []).push(e));
     return h("div", { class: "sf-alerts" },
-      Object.entries(groups).map(([k, list]) => h("div", { class: "sf-alert a-" + k },
-        h("span", { class: "ai", "aria-hidden": "true" }, ICON[k]),
-        h("div", null, h("div", { class: "at" }, TITLE[k] + (list.length > 1 ? ` · ${list.length}` : "")),
-          k === "surge" ? h("div", { class: "sf-surges" }, (S.fsurgeAll ? list : list.slice(0, 3)).map(e => h("div", { class: "sf-surge-item" + (e.date === al.asof ? " now" : "") }, ...text(e))))
-          : h("div", { class: "ab" }, list.map((e, i) => [i ? h("br") : null, ...text(e)]).flat()),
-            k === "surge" && list.length > 3 ? h("div", null, h("button", { type: "button", class: "chip", style: "margin-top:6px",
-              onclick: () => { S.fsurgeAll = !S.fsurgeAll; redraw(); } }, S.fsurgeAll ? "Show fewer ▴" : `See ${list.length - 3} more ▾`)) : null))),
+      (() => {
+        const card = (k, list) => h("div", { class: "sf-alert a-" + k },
+          h("span", { class: "ai", "aria-hidden": "true" }, ICON[k]),
+          h("div", null, h("div", { class: "at" }, TITLE[k] + (list.length > 1 ? ` · ${list.length}` : "")),
+            k === "surge" ? h("div", { class: "sf-surges" }, list.map(e => h("div", { class: "sf-surge-item" + (e.date === al.asof ? " now" : "") }, ...text(e))))
+            : h("div", { class: "ab" }, list.map((e, i) => [i ? h("br") : null, ...text(e)]).flat())));
+        const rest = Object.entries(groups).filter(([k]) => k !== "surge");
+        return [groups.surge ? card("surge", groups.surge) : null,
+          rest.length ? h("div", { class: "sf-alert-row", style: `grid-template-columns:repeat(${rest.length}, minmax(0, 1fr))` }, rest.map(([k, l]) => card(k, l))) : null];
+      })(),
       h("div", { class: "sf-alert-note small muted" }, `Sudden surge is checked after every trading day: a sector's turnover that day at 2×+ its usual (last 40 sessions) with 30%+ net money in; this week's surges, newest first. ` +
         `The other cards compare the week of ${Charts.fmtDate(al.week)} (${al.sessions} session${al.sessions === 1 ? "" : "s"} so far) with last week, ranked by net money per session. ` +
         "In the backtest, surges came with a rise on the day itself (about +1.5% vs the market) but no reliable gain after; see How this is measured."));

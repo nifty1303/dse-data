@@ -493,3 +493,69 @@ nav.tabs a.nav-season.on { background: var(--season); color: #fff; }
 tr.hl td { font-weight: 700; background: var(--surface-2); }
 .flowflag.spring { background: linear-gradient(90deg, var(--buy-strong), var(--buy)); color: #fff; border-color: var(--buy-strong); box-shadow: 0 1px 4px rgba(15,157,88,.35); }
 .flowflag.spring::before { content: "⚡"; font-size: 12px; }
+
+/* ---------- sector money flow */
+.sflow { margin-bottom: 18px; padding: 16px 18px; border-top: 3px solid var(--accent); }
+.sf-head { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 12px; align-items: flex-start; }
+.sf-head h2 { margin: 0 0 4px; font-size: 18px; }
+.sf-headline { color: var(--ink-2); max-width: 640px; font-size: 13px; }
+.sf-ctrl { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.sf-ctrl select { padding: 7px 10px; border-radius: 8px; border: 1px solid var(--border); background: var(--surface); color: var(--ink); font: inherit; font-size: 13px; }
+.sf-market { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 10px; margin: 14px 0 6px; padding: 10px 12px; background: var(--surface-2); border-radius: 10px; }
+.sf-market .stat span { line-height: 1.3; }
+.sf-cols, .sf-row { display: grid; grid-template-columns: 22px minmax(150px, 1.25fr) minmax(170px, 1.6fr) 54px 118px 112px 62px; gap: 10px; align-items: center; }
+.sf-cols { padding: 8px 6px 4px; border-bottom: 1px solid var(--grid); font-size: 11px; }
+.sf-cols .r, .sf-row .r { text-align: right; }
+.sf-row { padding: 8px 6px; border-bottom: 1px solid var(--grid); cursor: pointer; font-size: 13px; border-radius: 6px; transition: background .12s; }
+.sf-row:hover, .sf-row.open { background: var(--surface-2); }
+.sf-row:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.sf-rank { color: var(--muted); font-weight: 700; font-variant-numeric: tabular-nums; }
+.sf-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sf-pill { display: inline-block; font-size: 10.5px; font-weight: 700; padding: 1px 7px; border-radius: 99px; vertical-align: 1px; }
+.sf-pill.sin { background: var(--buy-strong); color: #fff; }
+.sf-pill.in { background: var(--buy-wash); color: var(--buy-ink); }
+.sf-pill.bal { background: var(--surface-2); color: var(--ink-2); box-shadow: inset 0 0 0 1px var(--border); }
+.sf-pill.out { background: var(--sell-wash); color: var(--sell-ink); }
+.sf-pill.sout { background: var(--sell-strong); color: #fff; }
+.sf-bar { position: relative; height: 22px; }
+.sf-bar .axis { position: absolute; left: 50%; top: 2px; bottom: 2px; width: 1px; background: var(--axis); }
+.sf-bar i { position: absolute; top: 5px; height: 12px; border-radius: 3px; min-width: 2px; }
+.sf-bar i.pos { background: var(--buy); }
+.sf-bar i.neg { background: var(--sell); }
+.sf-bar em { position: absolute; top: 3px; font-style: normal; font-size: 11.5px; font-weight: 600; white-space: nowrap; }
+.sf-bar em.pos { color: var(--buy-ink); } .sf-bar em.neg { color: var(--sell-ink); }
+.sf-breadth { display: flex; align-items: center; gap: 6px; }
+.sf-breadth .bb { flex: 1; display: flex; height: 6px; border-radius: 3px; overflow: hidden; background: var(--surface-2); box-shadow: inset 0 0 0 1px var(--border); }
+.sf-breadth .bb i { display: block; height: 100%; }
+.sf-breadth .bb .u { background: var(--buy); } .sf-breadth .bb .d { background: var(--sell); margin-left: auto; }
+.sf-breadth small { color: var(--muted); min-width: 34px; }
+.sf-drill { margin: 2px 0 8px 32px; padding: 12px 14px; border-left: 3px solid var(--accent); background: var(--surface); border-radius: 0 10px 10px 0; animation: fade .18s ease-out; }
+.sf-dgrid { display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr); gap: 16px; align-items: start; }
+.sf-days { width: 100%; height: 64px; display: block; margin-top: 4px; }
+.sf-days .zero { stroke: var(--axis); stroke-width: 1; }
+.sf-days .pos { fill: var(--buy); } .sf-days .neg { fill: var(--sell); }
+.sf-dlbl { display: flex; justify-content: space-between; }
+.sf-stats { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+.sf-stats .stat b { font-size: 14px; }
+.sf-shares { display: flex; flex-wrap: wrap; gap: 6px; }
+.sf-share { display: inline-flex; gap: 6px; align-items: baseline; border: 1px solid var(--border); background: var(--surface); border-radius: 8px; padding: 4px 9px; cursor: pointer; font-size: 12px; }
+.sf-share:hover { border-color: var(--axis); }
+.sf-share.in { box-shadow: inset 3px 0 0 var(--buy); } .sf-share.out { box-shadow: inset 3px 0 0 var(--sell); }
+.sf-more { margin-top: 10px; }
+.sf-foot { margin-top: 10px; font-size: 13px; }
+.sf-foot summary { cursor: pointer; color: var(--ink-2); font-weight: 600; }
+.sf-map { overflow-x: auto; margin-top: 8px; }
+.sf-map table { border-collapse: separate; border-spacing: 2px; font-size: 12px; font-variant-numeric: tabular-nums; }
+.sf-map th { font-weight: 600; color: var(--muted); padding: 2px 6px; white-space: nowrap; font-size: 11px; }
+.sf-map tbody th { text-align: left; color: var(--ink-2); font-size: 12px; }
+.sf-map th.now { color: var(--ink); }
+.sf-map td { min-width: 46px; text-align: center; padding: 4px 4px; border-radius: 4px; }
+@media (max-width: 900px) {
+  .sf-cols { display: none; }
+  .sf-row { grid-template-columns: 22px minmax(0, 1fr) 70px; grid-template-areas: "k n p" "k b b" "k s r"; row-gap: 4px; }
+  .sf-row > :nth-child(1) { grid-area: k; } .sf-row > :nth-child(2) { grid-area: n; } .sf-row > :nth-child(3) { grid-area: b; }
+  .sf-row > :nth-child(4) { grid-area: p; } .sf-row > :nth-child(5) { grid-area: s; text-align: left; } .sf-row > :nth-child(6) { display: none; } .sf-row > :nth-child(7) { grid-area: r; }
+  .sf-dgrid { grid-template-columns: 1fr; }
+  .sf-drill { margin-left: 0; }
+}
+.sf-gap { padding: 6px 6px 4px 38px; border-bottom: 1px solid var(--grid); font-style: italic; }

@@ -389,6 +389,142 @@
         md.warning ? h("div", null, md.warning) : null,
         why));
   }
+  // ---------- Sector money flow: which sectors money is moving into (see analysis/sectorflow.py)
+  const FLOW_TONE = { "Strong inflow": "sin", "Inflow": "in", "Balanced": "bal", "Outflow": "out", "Strong outflow": "sout" };
+  const FSORT = [["net", "Net money"], ["net_pct", "Strength (net %)"], ["share_chg", "Share gain"], ["ret", "Price change"]];
+  const mn = x => x == null ? "–" : Math.abs(x) >= 1000 ? `${(x / 1000).toFixed(Math.abs(x) >= 10000 ? 1 : 2)} bn` : `${x < 10 ? x.toFixed(1) : Math.round(x)} mn`;
+  const smn = x => x == null ? "–" : (x > 0 ? "+" : x < 0 ? "−" : "") + "Tk " + mn(Math.abs(x));
+  const pts = x => x == null ? "–" : Math.abs(x) < 0.0005 ? "±0.0 pts" : (x > 0 ? "▲" : "▼") + Math.abs(x * 100).toFixed(1) + " pts";
+  const ptsCls = x => x == null || Math.abs(x) < 0.0005 ? "muted" : x > 0 ? "up" : "down";
+  const span2 = (a, b) => a === b ? Charts.fmtDate(a) : `${Charts.fmtDate(a)} – ${Charts.fmtDate(b)}`;
+  function flowBars(vals, days, max) {
+    const NS = "http://www.w3.org/2000/svg", W = 300, H = 64, n = vals.length, bw = W / n;
+    const hiP = Math.max(0, ...vals.map(v => v || 0)), hiN = Math.max(0, ...vals.map(v => -(v || 0)));
+    const mid = 2 + (H - 4) * (hiP + hiN ? Math.min(0.85, Math.max(0.15, hiP / (hiP + hiN))) : 0.5);
+    const sc = Math.max(hiP / (mid - 2 || 1), hiN / (H - 2 - mid || 1)) || 1;
+    const svg = document.createElementNS(NS, "svg");
+    svg.setAttribute("viewBox", `0 0 ${W} ${H}`); svg.setAttribute("class", "sf-days"); svg.setAttribute("preserveAspectRatio", "none");
+    svg.setAttribute("role", "img"); svg.setAttribute("aria-label", "Net money each session");
+    const ln = document.createElementNS(NS, "line");
+    Object.entries({ x1: 0, x2: W, y1: mid, y2: mid, class: "zero" }).forEach(([k, v]) => ln.setAttribute(k, v)); svg.appendChild(ln);
+    vals.forEach((v, i) => {
+      const hgt = Math.max(1, Math.abs(v || 0) / sc);
+      const r = document.createElementNS(NS, "rect");
+      Object.entries({ x: i * bw + bw * 0.15, width: bw * 0.7, y: v >= 0 ? mid - hgt : mid, height: hgt, rx: 1.5, class: v >= 0 ? "pos" : "neg" })
+        .forEach(([k, x]) => r.setAttribute(k, x));
+      const t = document.createElementNS(NS, "title"); t.textContent = `${Charts.fmtDate(days[i])}: ${smn(v)}`; r.appendChild(t);
+      svg.appendChild(r);
+    });
+    return svg;
+  }
+  function flowShare(list, cls) {
+    if (!list.length) return h("div", { class: "small muted" }, "None");
+    return h("div", { class: "sf-shares" }, list.map(x => h("button", { type: "button", class: "sf-share " + cls, onclick: () => go(x.sym),
+      title: `${x.sym}: net ${smn(x.net)} of Tk ${mn(x.to)} traded, price ${spct(x.ret)}` },
+      h("b", null, x.sym), h("span", { class: "num" }, smn(x.net)), h("small", { class: "num " + (x.ret >= 0 ? "up" : "down") }, spct(x.ret)))));
+  }
+  function flowDrill(name, v, w) {
+    const max = Math.max(...v.daily.map(x => Math.abs(x || 0)), 1);
+    const stat = (lbl, val, cls) => h("div", { class: "stat" }, h("b", { class: cls || null }, val), h("span", null, lbl));
+    return h("div", { class: "sf-drill" },
+      h("div", { class: "sf-dgrid" },
+        h("div", null,
+          h("div", { class: "col-title" }, `Net money each session · ${span2(w.start, w.end)}`),
+          flowBars(v.daily, w.days, max),
+          h("div", { class: "sf-dlbl small muted" }, h("span", null, Charts.fmtDate(w.days[0])), h("span", null, `biggest day ${smn(v.daily.reduce((a, b) => Math.abs(b) > Math.abs(a) ? b : a, 0))}`), h("span", null, Charts.fmtDate(w.days[w.days.length - 1])))),
+        h("div", { class: "sf-stats" },
+          stat("traded", "Tk " + mn(v.to)),
+          stat("on up days", "Tk " + mn(v.in), "up"),
+          stat("on down days", "Tk " + mn(v.out), "down"),
+          stat("turnover vs before", spct(v.to_chg, 0), v.to_chg >= 0 ? "up" : "down"),
+          stat("share before → now", `${pct(v.share_prev, 1)} → ${pct(v.share, 1)}`),
+          stat("net % vs market", pts(v.rel), ptsCls(v.rel)))),
+      h("div", { class: "grid two", style: "margin-top:10px;gap:10px" },
+        h("div", null, h("div", { class: "col-title" }, "Money came in through"), flowShare(v.top_in, "in")),
+        h("div", null, h("div", { class: "col-title" }, "Money went out of"), flowShare(v.top_out, "out"))),
+      h("div", { class: "small", style: "margin-top:8px" }, h("a", { href: "#top", onclick: e => { e.preventDefault(); S.sector = name; S.side = "buy"; if (location.hash === "#top" || !location.hash) route(); else location.hash = "#top"; } }, `Top buys in ${name} →`)));
+  }
+  function flowMap(f) {
+    const mp = f.map, secs = Object.keys(mp.sectors);
+    const last = s => mp.sectors[s].net_pct[mp.sectors[s].net_pct.length - 1] || 0;
+    const avg = s => { const a = mp.sectors[s].net_pct.filter(x => x != null); return a.reduce((p, c) => p + c, 0) / (a.length || 1); };
+    secs.sort((a, b) => avg(b) - avg(a));
+    const cell = v => {
+      if (v == null) return h("td", { class: "muted" }, "·");
+      const a = Math.min(1, Math.abs(v) / 0.5), col = v >= 0 ? "var(--buy)" : "var(--sell)";
+      return h("td", { style: `background:color-mix(in srgb, ${col} ${Math.round(8 + a * 62)}%, transparent);${a > 0.55 ? "color:#fff;font-weight:600" : ""}`,
+        title: `${v >= 0 ? "In" : "Out"}: net ${Math.round(v * 100)}% of the sector's turnover` }, (v > 0 ? "+" : "") + Math.round(v * 100));
+    };
+    return h("div", { class: "sf-map" }, h("table", null,
+      h("thead", null, h("tr", null, h("th", null, "Sector"), mp.weeks.map((d, i) => h("th", { class: i === mp.weeks.length - 1 ? "now" : null }, i === mp.weeks.length - 1 ? "This wk" : Charts.fmtDate(d).replace(/ \d\d$/, ""))))),
+      h("tbody", null, secs.map(s => h("tr", null, h("th", null, s), mp.sectors[s].net_pct.map(cell))))),
+      h("div", { class: "small muted", style: "margin-top:6px" }, "Each cell: net money as % of the sector's turnover that week (weeks start Sunday). Green = more turnover on up days; red = on down days. Sorted by the 8-week average. A sector turning from red to green is money rotating in."));
+  }
+  function sectorFlow(opts = {}) {
+    const f = S.summary.flow;
+    if (!f || !f.week || !f.w3) return null;
+    const box = h("section", { class: "sflow card", "aria-label": "Sector money flow" });
+    const draw = () => {
+      const win = S.fwin || "week", key = S.fsort || "net", w = f[win], mk = w.market;
+      const rows = Object.entries(w.sectors).sort((a, b) => (b[1][key] ?? -9) - (a[1][key] ?? -9));
+      const maxNet = Math.max(...rows.map(([, v]) => Math.abs(v.net)), 1);
+      const all = opts.full || S.fall || rows.length <= 8;
+      const shown = (all ? rows : [...rows.slice(0, 5), null, ...rows.slice(-3)]).map((x, i) => x && [...x, rows.indexOf(x)]);
+      const segBtn = (v, label, sub) => h("button", { type: "button", class: win === v ? "on" : null, onclick: () => { S.fwin = v; draw(); } }, label, h("small", null, sub));
+      const ins = rows.filter(([, v]) => v.net > 0).length;
+      box.textContent = "";
+      box.append(
+        h("div", { class: "sf-head" },
+          h("div", null, h("h2", null, "💸 Where money is flowing"),
+            h("div", { class: "sf-headline" }, f.headline)),
+          h("div", { class: "sf-ctrl" },
+            h("div", { class: "seg", role: "tablist", "aria-label": "Window" },
+              segBtn("week", "This week", span2(f.week.start, f.week.end)), segBtn("w3", "Last 3 weeks", span2(f.w3.start, f.w3.end))),
+            h("select", { "aria-label": "Rank sectors by", onchange: e => { S.fsort = e.target.value; draw(); } },
+              FSORT.map(([v, l]) => h("option", { value: v, selected: key === v ? "" : null }, "Rank by " + l.toLowerCase()))))),
+        h("div", { class: "sf-market" },
+          h("div", { class: "stat" }, h("b", null, "Tk " + mn(mk.to)), h("span", null, `market turnover · ${spct(mk.to_chg, 0)} vs the ${w.sessions} sessions before`)),
+          h("div", { class: "stat" }, h("b", { class: mk.net >= 0 ? "up" : "down" }, smn(mk.net)), h("span", null, `net · ${spct(mk.net_pct, 0)} of turnover on up days minus down days`)),
+          h("div", { class: "stat" }, h("b", null, `${ins} of ${rows.length}`), h("span", null, "sectors with money coming in")),
+          h("div", { class: "stat" }, h("b", null, h("b", { class: "up" }, mk.up), " / ", h("b", { class: "down" }, mk.down)), h("span", null, "shares up / down"))),
+        h("div", { class: "sf-cols small muted", "aria-hidden": "true" },
+          h("span", null, "#"), h("span", null, "Sector"), h("span", null, "Net money (out ← → in)"), h("span", { class: "r" }, "Net %"),
+          h("span", { class: "r" }, "Share of market"), h("span", null, "Shares up / down"), h("span", { class: "r" }, "Avg price")),
+        h("div", { class: "sf-rows" }, shown.map(x => {
+          if (!x) return [h("div", { class: "sf-gap small muted" }, `… ${rows.length - 8} more in between · weakest:`)];
+          const [name, v, i] = x;
+          const open = S.fopen === name;
+          const wd = Math.abs(v.net) / maxNet * 30;
+          const row = h("div", { class: "sf-row" + (open ? " open" : ""), tabindex: 0, role: "button", "aria-expanded": String(open),
+            onclick: () => { S.fopen = open ? null : name; draw(); }, onkeydown: e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); S.fopen = open ? null : name; draw(); } } },
+            h("span", { class: "sf-rank" }, i + 1),
+            h("span", { class: "sf-name" }, h("b", null, name), " ", h("span", { class: "sf-pill " + FLOW_TONE[v.label] }, v.label)),
+            h("span", { class: "sf-bar" }, h("span", { class: "axis" }),
+              h("i", { class: v.net >= 0 ? "pos" : "neg", style: v.net >= 0 ? `left:50%;width:${wd}%` : `right:50%;width:${wd}%` }),
+              h("em", { class: "num " + (v.net >= 0 ? "pos" : "neg"), style: v.net >= 0 ? `left:calc(50% + ${wd}% + 4px)` : `right:calc(50% + ${wd}% + 4px)` }, smn(v.net))),
+            h("span", { class: "r num " + (v.net_pct >= 0 ? "up" : "down") }, spct(v.net_pct, 0)),
+            h("span", { class: "r num" }, pct(v.share, 1), " ", h("small", { class: ptsCls(v.share_chg) }, pts(v.share_chg))),
+            h("span", { class: "sf-breadth", title: `${v.up} of ${v.n} shares up, ${v.down} down over the window` },
+              h("span", { class: "bb" }, h("i", { class: "u", style: `width:${v.up / v.n * 100}%` }), h("i", { class: "d", style: `width:${v.down / v.n * 100}%` })),
+              h("small", { class: "num" }, `${v.up}/${v.down}`)),
+            h("span", { class: "r num " + (v.ret >= 0 ? "up" : "down") }, spct(v.ret)));
+          return open ? [row, flowDrill(name, v, w)] : [row];
+        }).flat()),
+        !all ? h("button", { type: "button", class: "chip sf-more", onclick: () => { S.fall = true; draw(); } }, `Show all ${rows.length} sectors`) : null,
+        h("details", { class: "sf-foot", open: opts.full ? "" : null },
+          h("summary", null, "Rotation map: last 8 weeks"), flowMap(f)),
+        h("details", { class: "sf-foot" }, h("summary", null, "How this is measured"),
+          h("p", { class: "small", style: "margin:6px 0 0;max-width:820px" },
+            "DSE doesn't publish who bought or sold, so flow is read from each share's day-end price and turnover, the usual way: " +
+            "the whole turnover of a share on a day it closed up counts as money coming in, on a day it closed down as money going out. " +
+            "Net money = in minus out; net % = net as a share of the sector's turnover. Share of market = the sector's slice of all trading, " +
+            "against the same number of sessions before (a rising slice means money is moving toward it even in a quiet market). " +
+            "Shares up / down and Avg price are over the window. Weeks run Sunday to Thursday. Click a sector for its daily flow and the shares behind it. " +
+            "This reads the mood; it is not a buy signal on its own.")));
+    };
+    draw();
+    return box;
+  }
   // Shown when the next session is a Thursday, based on the last 3 Sundays only (see expected.thursday_stats).
   function timingTip() {
     const t = HZ().thursday;
@@ -638,6 +774,7 @@
     const wrongSide = side === "volume" ? 0 : list.filter(r => r.s.verdict !== (side === "buy" ? "Buy" : "Sell")).length;
     return h("div", null,
       moodBanner(s.mood),
+      sectorFlow(),
       searchBox(),
       h("div", { class: "page-head" },
         h("div", null, h("h1", null, title), h("p", { class: "sub", style: "margin:0" }, sub + (sector || side === "volume" ? "" : " At most 4 per sector.")))),
@@ -693,6 +830,7 @@
     const secs = Object.entries(hz.sectors).sort((a, b) => b[1].avg_exp - a[1].avg_exp);
     return h("div", null,
       moodBanner(S.summary.mood),
+      sectorFlow({ full: true }),
       h("h1", null, "By sector"),
       h("p", { class: "sub" }, `Top 5 to buy and top 5 to sell in every sector for the 1-month plan (until ${SELLBY()}). Sectors are ordered by their average lead (take-profit chance minus stop chance).`),
       h("div", { class: "grid two" }, secs.map(([name, v]) => h("div", { class: "card" },

@@ -1,0 +1,142 @@
+"""
+Sector money flow: which sectors money is moving into, this week and over the last 3 weeks.
+
+DSE publishes no order-flow data, so flow is read from day-end prices and turnover, the usual way:
+a share's turnover on a day it closed up counts as money flowing in, on a day it closed down as
+money flowing out (unchanged days count to turnover only). Per sector and window:
+- turnover, inflow (up-day turnover), outflow (down-day turnover), net = in - out, net % of turnover
+- share of the whole market's turnover, and its change against the window before (same length)
+- breadth: shares up / down over the window, and the sector's average share return
+- the shares that brought the most money in and took the most out
+Weeks are DSE trading weeks (Sunday to Thursday). Display only: not a model input.
+"""
+
+import numpy as np
+import pandas as pd
+
+WEEKS_LONG = 3          # "last 3 weeks" window
+WEEKS_MAP = 8           # weeks in the rotation map
+TOP_N = 4               # shares listed per side in a sector's drill-down
+MIN_SHARES = 2          # sectors with fewer traded shares are left out (too thin to read)
+
+
+def _r(x, n=4):
+    try:
+        x = float(x)
+    except (TypeError, ValueError):
+        return None
+    return None if (np.isnan(x) or np.isinf(x)) else round(x, n)
+
+
+def label(net_pct, share_chg):
+    """Plain-words reading of a sector's flow."""
+    if net_pct >= 0.25 and share_chg > 0:
+        return "Strong inflow"
+    if net_pct >= 0.08:
+        return "Inflow"
+    if net_pct <= -0.25 and share_chg < 0:
+        return "Strong outflow"
+    if net_pct <= -0.08:
+        return "Outflow"
+    return "Balanced"
+
+
+def build(m):
+    syms = m.info.index[m.info["is_equity"]]                    # shares and mutual funds, no bonds
+    sector = m.info.loc[syms, "sector"]
+    ret = m.close[syms].pct_change(fill_method=None)            # adjusted, so record dates don't read as sell-offs
+    traded = m.traded[syms]
+    val = m.value[syms].where(traded, 0.0).fillna(0.0)
+    up_v = val.where(ret > 0, 0.0)
+    dn_v = val.where(ret < 0, 0.0)
+
+    dates = pd.DatetimeIndex(m.dates)
+    week = dates - pd.to_timedelta((dates.weekday + 1) % 7, unit="D")   # Sunday that starts each DSE week
+    weeks = pd.Index(week.unique())
+    wk_of = pd.Series(week, index=m.dates)
+
+    def by_sector(df, rows):
+        return df.loc[rows].sum().groupby(sector).sum()
+
+    def window(w_list, prev_list):
+        rows = wk_of.index[wk_of.isin(w_list)]
+        prev = wk_of.index[wk_of.isin(prev_list)]
+        if not len(rows):
+            return None
+        to, inn, out = by_sector(val, rows), by_sector(up_v, rows), by_sector(dn_v, rows)
+        to_p = by_sector(val, prev) if len(prev) else to * np.nan
+        mkt, mkt_p = float(to.sum()), float(to_p.sum()) if len(prev) else np.nan
+        i0 = m.dates.get_loc(rows[0])
+        base = m.close[syms].iloc[i0 - 1] if i0 > 0 else m.close[syms].iloc[0]
+        wret = m.close[syms].loc[rows[-1]] / base - 1
+        act = traded.loc[rows].any()
+        daily_net = (up_v.loc[rows] - dn_v.loc[rows]).T.groupby(sector).sum().T
+        net_sym = up_v.loc[rows].sum() - dn_v.loc[rows].sum()
+        net_all = float(up_v.loc[rows].sum().sum() - dn_v.loc[rows].sum().sum())
+        secs = {}
+        for sec in to.index:
+            members = sector.index[(sector == sec) & act]
+            if sec == "Unknown" or len(members) < MIN_SHARES or to[sec] <= 0:
+                continue
+            r = wret[members].dropna()
+            share, share_p = to[sec] / mkt, (to_p[sec] / mkt_p if mkt_p and mkt_p > 0 else np.nan)
+            net = inn[sec] - out[sec]
+            ns = net_sym[members].sort_values()
+            pick = lambda s: [{"sym": k, "net": _r(v, 2), "ret": _r(wret[k], 4), "to": _r(val.loc[rows, k].sum(), 2)} for k, v in s.items()]
+            secs[sec] = {
+                "to": _r(to[sec], 1), "in": _r(inn[sec], 1), "out": _r(out[sec], 1), "net": _r(net, 1),
+                "net_pct": _r(net / to[sec], 3), "rel": _r(net / to[sec] - net_all / mkt if mkt > 0 else np.nan, 3), "share": _r(share, 4), "share_prev": _r(share_p, 4),
+                "share_chg": _r(share - share_p, 4), "to_chg": _r(to[sec] / to_p[sec] - 1 if to_p[sec] > 0 else np.nan, 3),
+                "ret": _r(r.mean(), 4), "up": int((r > 0).sum()), "down": int((r < 0).sum()), "n": int(len(members)),
+                "label": label(net / to[sec], share - share_p if not np.isnan(share_p) else 0),
+                "daily": [_r(v, 1) for v in daily_net[sec].values] if sec in daily_net else [],
+                "top_in": pick(ns[ns > 0].iloc[::-1].head(TOP_N)), "top_out": pick(ns[ns < 0].head(TOP_N)),
+            }
+        mret = wret.dropna()
+        return {"start": str(rows[0]), "end": str(rows[-1]), "days": [str(d) for d in rows], "sessions": len(rows),
+                "prev_start": str(prev[0]) if len(prev) else None, "prev_end": str(prev[-1]) if len(prev) else None,
+                "market": {"to": _r(mkt, 1), "to_prev": _r(mkt_p, 1), "to_chg": _r(mkt / mkt_p - 1 if mkt_p and mkt_p > 0 else np.nan, 3),
+                           "net": _r(net_all, 1), "net_pct": _r(net_all / mkt if mkt > 0 else np.nan, 3),
+                           "daily_to": [_r(v, 1) for v in val.loc[rows].sum(axis=1).values],
+                           "up": int((mret > 0).sum()), "down": int((mret < 0).sum())},
+                "sectors": secs}
+
+    w = list(weeks)
+    out = {"week": window(w[-1:], w[-2:-1]),
+           "w3": window(w[-WEEKS_LONG:], w[-2 * WEEKS_LONG:-WEEKS_LONG])}
+
+    # Rotation map: net flow % and turnover share per sector for each of the last WEEKS_MAP weeks.
+    mw = w[-WEEKS_MAP:]
+    grid = {}
+    for wk in mw:
+        rows = wk_of.index[wk_of == wk]
+        to, inn, out_ = by_sector(val, rows), by_sector(up_v, rows), by_sector(dn_v, rows)
+        tot = to.sum()
+        for sec in to.index:
+            g = grid.setdefault(sec, {"net_pct": [], "share": []})
+            g["net_pct"].append(_r((inn[sec] - out_[sec]) / to[sec], 3) if to[sec] > 0 else None)
+            g["share"].append(_r(to[sec] / tot, 4) if tot > 0 else None)
+    keep = set(out["w3"]["sectors"]) if out["w3"] else set(grid)
+    out["map"] = {"weeks": [str(x.date()) for x in mw], "sectors": {k: v for k, v in grid.items() if k in keep}}
+    out["headline"] = headline(out)
+    return out
+
+
+def headline(f):
+    """One sentence for the top of the panel: where money went this week and over 3 weeks."""
+    def names(win, sign):
+        if not win:
+            return []
+        s = sorted(win["sectors"].items(), key=lambda kv: kv[1]["net"] * sign, reverse=True)
+        return [k for k, v in s if v["net"] * sign > 0 and abs(v["net_pct"]) >= 0.08][:3]
+    wk, w3 = f["week"], f["w3"]
+    parts = []
+    if wk:
+        i, o = names(wk, 1), names(wk, -1)
+        parts.append("This week money is moving " + (f"into {', '.join(i)}" if i else "into no sector clearly")
+                     + (f" and out of {', '.join(o)}" if o else "") + ".")
+    if w3:
+        i, o = names(w3, 1), names(w3, -1)
+        parts.append(f"Over {WEEKS_LONG} weeks: " + (f"in {', '.join(i)}" if i else "no clear inflow")
+                     + (f"; out {', '.join(o)}" if o else "") + ".")
+    return " ".join(parts)

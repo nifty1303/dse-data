@@ -240,6 +240,22 @@ def zone_text(p, price, td=None):
     return s + "."
 
 
+def room_text(r, check):
+    """When a resistance zone sits before the take-profit: say so, and for Buys how such Buys did on unseen days."""
+    rm = r.get("room")
+    if rm not in ("tight", "capped"):
+        return ""
+    s = (" The take-profit needs the price to get through that zone"
+         + (", which is under half as far as the floor below." if rm == "tight" else "."))
+    c, a = check.get(rm), check.get("clear")
+    if r.get("verdict") == "Buy" and c and a and c["n"] >= 100:
+        s += (f" On unseen days, Buys like this (resistance {'much closer than the floor' if rm == 'tight' else 'before the take-profit'}) "
+              f"reached the take-profit first {c['target']:.0%} of the time and the stop {c['stop']:.0%} (avg {c['gross']:+.1%}), "
+              f"vs {a['target']:.0%} / {a['stop']:.0%} ({a['gross']:+.1%}) for Buys with no zone in the way: the model already weighs the zone, "
+              "so the odds above include it.")
+    return s
+
+
 def mood_text(breadth, mkt20):
     """The market right now, in a few words."""
     from .expected import GLOOMY, HOT
@@ -486,7 +502,8 @@ def build(m, panel, ex, H, market_mood, out_dir, run_kind):
         tbasis = TARGET_TEXT[tcode].format(lvl=price * (1 + float(r["target_dist"])) / 0.99)
         rule_buy, rule_sell, tag_why, rationale = tag_reason(r, price, sell_by, basis, tbasis)
         rationale.append(journey(pt.loc[sym], r["phase"]))
-        rationale.append(breakout_text(pt.loc[sym], price) + " " + zone_text(pt.loc[sym], price, float(r["target_dist"])))
+        rationale.append(breakout_text(pt.loc[sym], price) + " " + zone_text(pt.loc[sym], price, float(r["target_dist"]))
+                         + room_text(r, h_extra.get("room_check", {})))
         dv = float(dev2[sym]) if not pd.isna(dev2[sym]) else None
         if dv is not None:
             rationale.append("Price " + dev_text(dv, price / (1 + dv), bool(pt.at[sym, "fair_shift"] == 1)))
@@ -506,7 +523,7 @@ def build(m, panel, ex, H, market_mood, out_dir, run_kind):
         return {"buy": _r(r["buy"], 3), "sell": _r(r["sell"], 3), "move": _r(r["move"], 3),
                 "dir": _r(r["direction"], 3), "exp": _r(r["exp"], 4) if "exp" in t else None,
                 "hit": _r(r["hit"], 3), "stop_p": _r(r["stop_p"], 3), "lead": _r(r["lead"], 3),
-                "stop_dist": _r(r["stop_dist"], 4), "target_dist": _r(r["target_dist"], 4), "rationale": rationale, "changes": changes,
+                "stop_dist": _r(r["stop_dist"], 4), "target_dist": _r(r["target_dist"], 4), "room": r.get("room"), "rationale": rationale, "changes": changes,
                 "phase": r["phase"], "journey": journey(pt.loc[sym], r["phase"]),
                 "target": _r(close_raw[sym] * (1 + r["exp"]), 2),
                 "path_lo": _r(close_raw[sym] * (1 + r["path_lo"]), 2) if "path_lo" in t else None,

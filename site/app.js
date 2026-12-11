@@ -110,6 +110,14 @@
         h("div", null, h("b", { class: "down" }, pct(o.stop_p)), h("span", null, ` hit stop first (Tk ${num(p.stop)}, ${spct(-p.risk_pct)})`))),
       r ? devText(r) : null, r ? srText(r) : null);
   }
+  // Resistance before the take-profit: reward vs risk, and for Buys how such Buys did on unseen days (analyze.room_check)
+  function roomNote(o) {
+    if (!o || (o.room !== "tight" && o.room !== "capped") || !o.stop_dist) return null;
+    const rr = `reward:risk ${num(o.target_dist / o.stop_dist, 1)} to 1`;
+    const c = (HZ().room_check || {})[o.room];
+    if (o.verdict !== "Buy" || !c || c.n < 100) return rr;
+    return `${rr} · past Buys like this: ${pct(c.target)} take-profit, ${pct(c.stop)} stop (avg ${spct(c.gross)})`;
+  }
   // Resistance above, support below and the latest volume-backed breakout, as a small labelled table on the pick card
   function srText(r) {
     const b = r.brk, z = r.res, u = r.sup, l = b && b.last;
@@ -128,7 +136,8 @@
     rows.push(...(z
       ? row("res", "Resistance", rng(z.lo, z.hi), `▲ ${spct(z.dist)}`, touch(z.touches),
           [z.near ? "right overhead: needs to break through, ideally on volume" : null,
-           tdist != null && z.dist < tdist - 0.005 ? "sits before the take-profit, may cap the move" : null].filter(Boolean).join(" · ") || null)
+           tdist != null && z.dist < tdist - 0.005 ? "sits before the take-profit, may cap the move" : null,
+           roomNote(r.s)].filter(Boolean).join(" · ") || null)
       : row("res", "Resistance", "none within +30%", null, null, "clear air above")));
     rows.push(...(u
       ? row("sup", "Support", rng(u.lo, u.hi), `▼ ${spct(u.dist)}`, touch(u.touches),
@@ -1182,7 +1191,8 @@
       b.level != null ? ["Level it cleared", `Tk ${num(b.level)}`] : null,
       ["Nearest resistance zone", zoneTxt],
       ["Nearest support zone", !d.sup ? "None within −30%" : `Tk ${num(d.sup.lo)}–${num(d.sup.hi)} ${spct(d.sup.dist)} · ${d.sup.touches} touch${d.sup.touches === 1 ? "" : "es"}${d.sup.touches >= 3 ? " (strong)" : ""}`],
-      z ? ["Zone vs take-profit", beforeTp ? h("span", { class: "down" }, `before the take-profit (${spct(o.target_dist)}): may cap the move`) : "at or beyond the take-profit"] : null,
+      z ? ["Zone vs take-profit", beforeTp ? h("span", null, h("span", { class: "down" }, `before the take-profit (${spct(o.target_dist)}): may cap the move`),
+        roomNote(o) ? h("div", { class: "small muted" }, roomNote(o)) : null) : "at or beyond the take-profit"] : null,
     ].filter(Boolean).flatMap(([k, v]) => [h("div", null, k), h("div", null, v)])),
       h("div", { class: "small muted", style: "margin-top:6px" }, "Breakout: close above the highest close of the previous 20 sessions on 2×+ the average turnover, closing in the upper half of the day's range; it keeps counting for 5 sessions while the price holds above that level. Resistance zone: swing highs of the last year (highest close within 10 sessions either side) within 3% of the nearest one above the price."));
   }

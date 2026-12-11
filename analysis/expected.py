@@ -161,6 +161,23 @@ def market_ok(breadth, ret20, mkt_ret20):
     return ~((breadth < GLOOMY) | (breadth > HOT)) | (ret20 > mkt_ret20)
 
 
+# Resistance before the take-profit: NOT a tag rule. Tested on unseen days (Nov 2025-Dec 2026): Buys whose
+# nearest resistance zone sits before the take-profit, even when it is under half as far as the floor below,
+# reached their take-profit as often and hit the stop less often than other Buys; downgrading them or capping
+# the take-profit at the zone lowered the average trade. The model already sees the zone (res_* inputs), so
+# the odds account for it. It is shown on each card with how such Buys did (analyze.room_check).
+TIGHT_ROOM = 0.5      # "tight": resistance closer than half the room down to support (or the stop, if nearer)
+
+
+def room(res_dist, sup_dist, stop_dist, target_dist):
+    """Per share: 'clear' (no resistance zone before the take-profit), 'tight' (one is, and it is under half as far
+    as the nearest floor below: support zone or stop) or 'capped' (one is, with more room above)."""
+    down = pd.concat([(-sup_dist).fillna(1.0), stop_dist], axis=1).min(axis=1)
+    before = res_dist < target_dist - 0.005
+    tight = before & (res_dist < TIGHT_ROOM * down)
+    return pd.Series(np.select([tight, before], ["tight", "capped"], "clear"), index=res_dist.index)
+
+
 def race_tag(pt, ps, phase, junk, dev2y, drastic=False, falling=False, turning=True, mkt_ok=True):
     lead = pt - ps
     need = np.where(junk, JUNK_LEAD, BUY_LEAD)

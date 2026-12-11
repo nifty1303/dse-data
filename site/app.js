@@ -477,7 +477,9 @@
     const mv = e => `#${e.prev} → #${e.rank}`;
     const ICON = { surge: "⚡", new_top3: "🆕", jump: "🚀", fading: "📉", left_top3: "↘" };
     const TITLE = { surge: "Sudden surge", new_top3: "New in top 3", jump: "Big jump", fading: "Leader fading", left_top3: "Dropped out of top 3" };
-    const text = e => e.kind === "surge" ? [nm(e.sector), `: turnover ${num(e.x, 1)}× its usual, ${pct(e.net_pct)} net in · ${mv(e)}`]
+    const day = d => d === al.asof ? "Latest" : Charts.fmtDate(d).replace(/ \d\d$/, "");
+    const text = e => e.kind === "surge" ? [h("span", { class: "sf-day" + (e.date === al.asof ? " now" : "") }, day(e.date)), " ", nm(e.sector),
+        `: turnover ${num(e.x, 1)}× its usual day, ${pct(e.net_pct)} net in (${smn(e.net)}) · week rank #${e.rank}`]
       : e.kind === "new_top3" ? [nm(e.sector), ` · ${mv(e)} (last week)`]
       : e.kind === "jump" ? [nm(e.sector), ` · ${mv(e)}, ${pct(e.net_pct)} net in`]
       : e.kind === "fading" ? [nm(e.sector), e.streak1 >= 2 ? `: #1 for ${e.streak1} weeks` : `: in the top 3 for ${e.streak3} weeks`,
@@ -490,34 +492,9 @@
         h("span", { class: "ai", "aria-hidden": "true" }, ICON[k]),
         h("div", null, h("div", { class: "at" }, TITLE[k] + (list.length > 1 ? ` · ${list.length}` : "")),
           h("div", { class: "ab" }, list.map((e, i) => [i ? h("br") : null, ...text(e)]).flat())))),
-      h("div", { class: "sf-alert-note small muted" }, `Week of ${Charts.fmtDate(al.week)} (${al.sessions} session${al.sessions === 1 ? "" : "s"} so far) vs last week, ranked by net money per session. ` +
-        "In the backtest these moves came with rising prices in the same week, but didn't predict the next weeks; see How this is measured."));
-  }
-  function flowBreakouts(f, redraw) {
-    const b = f.breakouts;
-    if (!b) return null;
-    const note = h("div", { class: "small muted", style: "margin-top:6px" },
-      `Checked after every close: a sector whose shares beat the market by ${pct(b.rule.day, 1)}+ in one session on ${num(b.rule.day_x, 0)}× its usual turnover, ` +
-      `or by ${pct(b.rule.two_day)}+ over two sessions on ${num(b.rule.two_day_x, 1)}×. Backtest (Dec 2024 – Nov 2026, buying at the next close): on average the sector gained ` +
-      "another 1–2% on the market over 2–4 weeks, but about 6 in 10 breakouts faded and the typical share in it lagged. The gains came from the leaders: " +
-      "the shares already up most went on to gain 3–5% more over 4 weeks, while the shares that hadn't moved lagged. Use it to find where a rally is starting, then check each share's own tag.");
-    if (!b.items.length) return h("div", { class: "sf-bo none" }, h("b", null, "🔥 Sector breakouts: "), `none in the last ${b.rule.recent} sessions.`, note);
-    const when = e => e.ago === 0 ? "Today" : e.ago === 1 ? "Yesterday" : `${e.ago} sessions ago`;
-    return h("div", { class: "sf-bo" },
-      h("div", { class: "sf-bo-head" }, h("span", { class: "fire", "aria-hidden": "true" }, "🔥"), h("b", null, "Sector breakout" + (b.items.length > 1 ? "s" : "")),
-        h("span", { class: "small muted" }, ` · last ${b.rule.recent} sessions, newest first`)),
-      h("div", { class: "sf-bo-list" }, b.items.map(e => h("div", { class: "sf-bo-item" + (e.ago === 0 ? " today" : "") },
-        h("div", { class: "sf-bo-top" },
-          h("span", { class: "sf-bo-when" }, when(e)),
-          h("button", { type: "button", class: "linkbtn sf-bo-name", onclick: () => { S.fwin = "week"; S.fall = true; S.fopen = e.sector; redraw(); } }, e.sector),
-          h("span", { class: "small" }, `${Charts.fmtDate(e.date)} · ` + (e.rel_day >= 0.025 && e.x >= 2 ? `${spct(e.rel_day)} vs market on ${num(e.x, 1)}× turnover` : `${spct(e.rel_2day)} vs market over 2 sessions on ${num(e.x2, 1)}× turnover`) +
-            ` · ${e.up} of ${e.n} shares up`),
-          e.since != null ? h("span", { class: "small " + (e.since >= 0 ? "up" : "down") }, ` · since then ${spct(e.since)} vs market`) : null),
-        h("div", { class: "sf-bo-lead" }, h("span", { class: "small muted" }, "Leaders (5-day): "),
-          e.leaders.map(x => { const r = S.bySym[x.sym];
-            return h("button", { type: "button", class: "sf-share in", onclick: () => go(x.sym), title: `${x.sym}: ${spct(x.r5)} over 5 sessions to the breakout, ${spct(x.day)} that day` + (x.since != null ? `, ${spct(x.since)} since` : "") },
-              h("b", null, x.sym), h("small", { class: "num " + (x.r5 >= 0 ? "up" : "down") }, spct(x.r5)), r ? badge(r.s.verdict) : null); }))))),
-      note);
+      h("div", { class: "sf-alert-note small muted" }, `Sudden surge is checked after every trading day: a sector's turnover that day at 2×+ its usual (last 40 sessions) with 30%+ net money in; this week's surges, newest first. ` +
+        `The other cards compare the week of ${Charts.fmtDate(al.week)} (${al.sessions} session${al.sessions === 1 ? "" : "s"} so far) with last week, ranked by net money per session. ` +
+        "In the backtest, surges came with a rise on the day itself (about +1.5% vs the market) but no reliable gain after; see How this is measured."));
   }
   function sectorFlow(opts = {}) {
     const f = S.summary.flow;
@@ -542,7 +519,6 @@
               segBtn("week", "This week", span2(f.week.start, f.week.end)), segBtn("w3", "Last 3 weeks", span2(f.w3.start, f.w3.end))),
             h("select", { "aria-label": "Rank sectors by", onchange: e => { S.fsort = e.target.value; draw(); } },
               FSORT.map(([v, l]) => h("option", { value: v, selected: key === v ? "" : null }, "Rank by " + l.toLowerCase()))))),
-        flowBreakouts(f, draw),
         flowAlerts(f, draw),
         h("div", { class: "sf-market" },
           h("div", { class: "stat" }, h("b", null, "Tk " + mn(mk.to)), h("span", null, `market turnover · ${spct(mk.to_chg, 0)} vs the ${w.sessions} sessions before`)),
@@ -593,7 +569,7 @@
             "The 3 sectors with the most money leaving lagged the market by 0.5% the next week and 0.6% over 2 weeks, in both halves of the test. " +
             "3-week flow, rising share of turnover and sectors flipping from outflow to inflow gave no edge; the sectors that had risen most over 3 weeks slightly lagged after. " +
             "Week by week (Feb 2025 – Dec 2026): the #1 inflow sector beat the market by 1.9% in that same week (60% of its shares did better), then −0.1% the next week and −0.4% over 4 weeks. " +
-            "Sudden surges (turnover 1.8×+ its usual with 15%+ net in): +2.4% the same week, then +0.3% the next week and +1.0% over 4 weeks, too uneven to rely on. " +
+            "Daily sudden surges (turnover 2×+ its usual day with 30%+ net in, Dec 2024 – Nov 2026): +1.5% vs the market that day, then +0.1% the rest of the week and next week, about 0 over 4 weeks. " +
             "New entries to the top 3 and big jumps: +1.5% the same week, about 0 after. The 3 sectors with the most money leaving lagged by 0.3% the next week and 0.9% over 4 weeks (both halves). " +
             "So use inflow to see what the market is doing now, and outflow as a warning; neither picks the next riser on its own."))].filter(Boolean));
     };

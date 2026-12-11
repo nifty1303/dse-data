@@ -580,14 +580,5 @@ tr.hl td { font-weight: 700; background: var(--surface-2); }
 .sf-badge.b-fade { background: transparent; color: var(--sell-ink); box-shadow: inset 0 0 0 1px var(--sell); }
 .sf-trail { display: block; color: var(--muted); font-size: 11px; font-variant-numeric: tabular-nums; }
 @media (max-width: 900px) { .sf-name { white-space: normal; } }
-.sf-bo { margin-top: 12px; padding: 12px 14px; border-radius: 12px; border: 1px solid var(--s2); background: linear-gradient(135deg, color-mix(in srgb, var(--s2) 14%, var(--surface)), var(--surface)); font-size: 13px; }
-.sf-bo.none { border-color: var(--border); background: var(--surface-2); }
-.sf-bo-head { display: flex; align-items: center; gap: 6px; font-size: 14px; }
-.sf-bo-head .fire { font-size: 20px; }
-.sf-bo-list { display: grid; gap: 8px; margin-top: 8px; }
-.sf-bo-item { padding: 8px 10px; border-radius: 8px; background: var(--surface); border: 1px solid var(--border); }
-.sf-bo-item.today { border-color: var(--s2); box-shadow: inset 3px 0 0 var(--s2); }
-.sf-bo-top { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px; }
-.sf-bo-when { font-size: 10.5px; font-weight: 800; text-transform: uppercase; letter-spacing: .04em; color: #fff; background: var(--s2); border-radius: 99px; padding: 1px 8px; }
-.sf-bo-name { font-weight: 800; font-size: 14px; }
-.sf-bo-lead { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-top: 6px; }
+.sf-day { display: inline-block; font-size: 10.5px; font-weight: 800; text-transform: uppercase; letter-spacing: .03em; padding: 0 6px; border-radius: 99px; background: var(--surface-2); color: var(--ink-2); }
+.sf-day.now { background: var(--s4); color: #fff; }

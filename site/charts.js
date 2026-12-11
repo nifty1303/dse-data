@@ -35,7 +35,7 @@
     tt.textContent = "";
     const d = document.createElement("div"); d.className = "d"; d.textContent = fmtDate(date); tt.appendChild(d);
     for (const r of rows) {
-      const row = document.createElement("div"); row.className = "r";
+      const row = document.createElement("div"); row.className = "r" + (r.strong ? " strong" : "");
       const ln = document.createElement("span"); ln.className = "ln"; ln.style.background = r.color;
       const b = document.createElement("b"); b.textContent = r.value;
       const n = document.createElement("span"); n.textContent = r.name;
@@ -134,6 +134,7 @@
       f.svg.appendChild(el("circle", { cx: f.x(mk.i), cy: f.y(mk.v), r: 4, fill: mk.color, stroke: css("--surface"), "stroke-width": 2 }));
     }
     if (pr) projectionMarks(f.svg, f.x, f.y, f.n - 1, pr, true);
+    if (opts.lastPrice) lastPriceMark(f, opts.lastPrice);
     if (opts.endLabels) {
       const used = [];
       for (const s of opts.series.filter(s => s.endLabel !== false)) {
@@ -146,11 +147,12 @@
       }
     }
     crosshair(box, f, opts.dates, i => {
-      const rows = opts.series.filter(s => s.tip !== false).map(s => ({ name: s.name, color: s.color,
+      const rows = opts.series.filter(s => s.tip !== false).map(s => ({ name: s.name, color: s.color, order: s.order, strong: s.strong,
         value: s.values[i] == null ? "–" : (s.fmt || opts.yFormat || (v => v))(s.values[i]) }));
       const fmt = opts.yFormat || (v => v);
-      for (const b of bands) if (b.lo[i] != null) rows.push({ name: b.name, color: b.color, value: `${fmt(b.lo[i])}–${fmt(b.hi[i])}` });
-      return rows;
+      for (const b of bands) if (b.lo[i] != null) rows.push({ name: b.name, color: b.color, order: b.order, strong: b.strong, value: `${fmt(b.lo[i])}–${fmt(b.hi[i])}` });
+      // rows with an `order` come first, in that order; the rest keep their place after them
+      return rows.map((r, k) => [r.order ?? 1e3 + k, r]).sort((a, b) => a[0] - b[0]).map(e => e[1]);
     });
     return f;
   }
@@ -198,6 +200,19 @@
       const t = el("text", { x: x1 - 6, y: y(pr.mid) - 8, "font-size": 11, "font-weight": 700, fill: css("--ink"), "text-anchor": "end" });
       t.textContent = pr.text; svg.appendChild(t);
     }
+  }
+
+  // The latest price: dotted line across the plot, a ringed dot on the last point, and a filled tag on the right axis.
+  // lp: {value, color, text}
+  function lastPriceMark(f, lp) {
+    const yy = f.y(lp.value), xi = f.x(f.n - 1), color = lp.color || css("--ink");
+    f.svg.appendChild(el("line", { x1: f.m.l, x2: f.W - f.m.r, y1: yy, y2: yy, stroke: color, "stroke-width": 1,
+      "stroke-dasharray": "2 3", opacity: 0.55 }));
+    f.svg.appendChild(el("circle", { cx: xi, cy: yy, r: 5.5, fill: color, stroke: css("--surface"), "stroke-width": 2.5 }));
+    const txt = lp.text, w = Math.max(40, txt.length * 7 + 12), x0 = f.W - f.m.r + 4;
+    f.svg.appendChild(el("rect", { x: x0, y: yy - 10, width: w, height: 20, rx: 4, fill: color }));
+    const t = el("text", { x: x0 + w / 2, y: yy + 4, "font-size": 12, "font-weight": 700, fill: css("--surface"), "text-anchor": "middle" });
+    t.textContent = txt; f.svg.appendChild(t);
   }
 
   // Small price line with an optional projected cone (pr: {steps, from, mid, lo, hi, color}).

@@ -1245,8 +1245,8 @@
       rangeBtns,
       h("div", { class: "legend" },
         h("span", null, h("i", { style: `background:${css("--ink")}` }), "Close (adjusted for bonus shares)"),
-        h("span", null, h("i", { class: "area", style: `background:${css("--range")};opacity:.28` }), "Regular range (2 yrs, 10th–90th pct)"),
         h("span", null, h("i", { class: "area", style: `background:${css("--s2")};opacity:.22` }), "Current swing (3 months)"),
+        h("span", null, h("i", { class: "area", style: `background:${css("--range")};opacity:.28` }), "Regular range (2 yrs, 10th–90th pct)"),
         h("span", null, h("i", { style: `background:${css("--muted")}` }), "Outlier low / high (2 yrs)"),
         d.res ? h("span", null, h("i", { class: "area", style: `background:${css("--sell")};opacity:.3` }), "Resistance zone") : null,
         h("span", null, h("i", { class: "dot", style: `background:${css("--buy")}` }), "Swing low"),
@@ -1322,8 +1322,8 @@
       Charts.line(priceBox, {
         dates, height: 320, label: `${d.sym} price`, yFormat: v => num(v, v < 10 ? 2 : 1),
         bands: [
-          { lo: cut(s.p10_all), hi: cut(s.p90_all), color: css("--range"), opacity: 0.16, name: "Regular range" },
-          { lo: cut(s.p10_60), hi: cut(s.p90_60), color: css("--s2"), opacity: 0.12, name: "Current swing" },
+          { lo: cut(s.p10_all), hi: cut(s.p90_all), color: css("--range"), opacity: 0.16, name: "Regular range", order: 3 },
+          { lo: cut(s.p10_60), hi: cut(s.p90_60), color: css("--s2"), opacity: 0.12, name: "Current swing", order: 2, strong: true },
           ...(d.res ? [(() => {                     // nearest resistance zone, drawn over the last 3 months (adjusted prices)
             const k = s.close[n - 1] / d.close, z = i => (n - 1 - i < 63 ? 1 : null);
             return { lo: cut(s.close.map((_, i) => z(i) && d.res.lo * k)), hi: cut(s.close.map((_, i) => z(i) && d.res.hi * k)),
@@ -1333,9 +1333,10 @@
         series: [
           { name: "Outlier high", values: cut(s.max_all), color: css("--muted"), width: 1, endLabel: false },
           { name: "Outlier low", values: cut(s.min_all), color: css("--muted"), width: 1, endLabel: false },
-          { name: "Close", values: cut(s.close), color: css("--ink"), width: 2, endLabel: false },
+          { name: "Close", values: cut(s.close), color: css("--ink"), width: 2, endLabel: false, order: 1, strong: true },
         ],
         markers,
+        lastPrice: { value: s.close[n - 1], text: num(s.close[n - 1], s.close[n - 1] < 10 ? 2 : 1) },
         projection: { steps: 20, from: s.close[n - 1], mid: s.close[n - 1],
           lo: s.close[n - 1] * (1 - o.plan.risk_pct), hi: s.close[n - 1] * (1 + o.plan.reward_pct),
           color: o.verdict === "Sell" ? css("--sell") : css("--buy"), label: SELLBY(), text: `TP Tk ${num(o.plan.take_profit)}` },

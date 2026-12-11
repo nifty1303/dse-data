@@ -158,6 +158,14 @@
   // Reward : risk describes a buy trade, so Sell shares (no buy plan) have none.
   const RR_OPTS = [["Good", "Good only (1.2 : 1 or more)"], ["Fair+", "Good or Fair (0.7 : 1 or more)"], ["Wide stop", "Wide stop only (under 0.7 : 1)"]];
   const rrPlan = r => r.s.verdict !== "Sell" && r.s.plan && r.s.plan.rr != null ? r.s.plan : null;
+  // Smart money / retest filter (Top picks and All shares)
+  const FLOW_OPTS = [["buying", "Smart money buying"], ["strong", "Smart money buying ★ (strong)"], ["selling", "Smart money selling"],
+    ["retest", "Retest holding"], ["failed", "Retest failed"], ["any", "Any smart-money or retest flag"]];
+  const flowOk = (r, f) => {
+    if (!f) return true;
+    const m = (r.sm && r.sm.state) || 0, t = (r.rt && r.rt.state) || 0;
+    return f === "buying" ? m > 0 : f === "strong" ? m === 2 : f === "selling" ? m < 0 : f === "retest" ? t > 0 : f === "failed" ? t < 0 : m !== 0 || t !== 0;
+  };
   const rrOk = (r, f) => { if (!f) return true; const p = rrPlan(r), l = p && p.rr_label; return f === "Fair+" ? l === "Good" || l === "Fair" : l === f; };
   const rrStat = o => o.verdict !== "Sell" && o.plan && o.plan.rr != null ? h("div", { class: "stat", title: "Take-profit distance ÷ stop distance" },
     h("b", null, `${num(o.plan.rr, 1)} : 1`), h("span", { class: "rr rr-" + o.plan.rr_label.split(" ")[0].toLowerCase() }, o.plan.rr_label), h("span", null, "reward : risk")) : null;
@@ -422,17 +430,17 @@
   }
 
   // ---------- Top picks
-  function pickPool(sector, phase, paidup, rr) {
+  function pickPool(sector, phase, paidup, rr, fl) {
     return S.summary.stocks.filter(r => !NON_SHARE.has(r.sector) && (!sector || r.sector === sector) && (!phase || r.s.phase === phase)
-      && (!paidup || r.paidup === paidup) && rrOk(r, rr));
+      && (!paidup || r.paidup === paidup) && rrOk(r, rr) && flowOk(r, fl));
   }
-  function pickList(side, sector, phase, paidup, rr) {
+  function pickList(side, sector, phase, paidup, rr, fl) {
     if (side !== "buy") rr = "";
     const by = side === "sell" ? "sscore" : "score";
-    const pool = pickPool(sector, phase, paidup, rr);
+    const pool = pickPool(sector, phase, paidup, rr, fl);
     if (side === "volume") return pool.sort((a, b) => (b.vspike ?? -1) - (a.vspike ?? -1));   // every share, biggest spike first
     pool.sort((a, b) => b.s[by] - a.s[by]);
-    if (sector || phase || paidup || rr) return pool.slice(0, 20);
+    if (sector || phase || paidup || rr || fl) return pool.slice(0, 20);
     const out = [], count = {};
     for (const r of pool) {                       // at most 4 per sector when showing all sectors
       if (out.length >= 20) break;
@@ -599,8 +607,8 @@
     return box;
   }
   function viewTop() {
-    const s = S.summary, hz = HZ(), side = S.side, sector = S.sector, phase = S.phase || "", paidup = S.paidup || "", rr = side === "buy" ? S.rr || "" : "";
-    const list = pickList(side, sector, phase, paidup, rr);
+    const s = S.summary, hz = HZ(), side = S.side, sector = S.sector, phase = S.phase || "", paidup = S.paidup || "", rr = side === "buy" ? S.rr || "" : "", fl = S.flow || "";
+    const list = pickList(side, sector, phase, paidup, rr, fl);
     const phases = Object.keys(hz.phases || {}).sort((a, b) => hz.phases[b] - hz.phases[a]);
     const sectors = [...new Set(s.stocks.map(r => r.sector))].filter(x => !NON_SHARE.has(x)).sort();
     const sideBtn = (v, label) => h("button", { class: (side === v ? "on" : "") + (v === "volume" ? " seg-vol" : ""), onclick: () => { S.side = v; route(); } }, label);
@@ -608,7 +616,7 @@
     const vBtn = (v, label, cls) => h("button", { type: "button", class: "vbtn " + cls + ((S.volView || "today") === v ? " on" : ""),
       onclick: () => { S.volView = v; route(); } }, label);
     const vswitch = side === "volume" ? h("div", { class: "vswitch" }, vBtn("today", "📊 Today's spikes", "vb-today"), vBtn("study", "🔍 Spike study", "vb-study")) : null;
-    const title = study ? "Volume-spike study" : `${side === "volume" ? `Volume spike: all ${list.length} shares` : `Top ${list.length} to ${side === "sell" ? "sell or avoid" : "buy"}`}${sector ? " in " + sector : ""}${phase ? " · " + phase.toLowerCase() : ""}${paidup ? " · " + paidup.toLowerCase() + " paid-up" : ""}${rr ? " · reward : risk " + { Good: "good", "Fair+": "good or fair", "Wide stop": "wide stop" }[rr] : ""}`;
+    const title = study ? "Volume-spike study" : `${side === "volume" ? `Volume spike: all ${list.length} shares` : `Top ${list.length} to ${side === "sell" ? "sell or avoid" : "buy"}`}${sector ? " in " + sector : ""}${phase ? " · " + phase.toLowerCase() : ""}${paidup ? " · " + paidup.toLowerCase() + " paid-up" : ""}${rr ? " · reward : risk " + { Good: "good", "Fair+": "good or fair", "Wide stop": "wide stop" }[rr] : ""}${fl ? " · " + FLOW_OPTS.find(o => o[0] === fl)[1].toLowerCase() : ""}`;
     const sub = study ? "What happened after heavy volume with a 5%+ rise, and after heavy volume with a 5%+ fall: on the 1st such day, and after 2 such days in a row."
       : side === "volume"
       ? `Every share, biggest first, by today's turnover against its own average of the previous 7 sessions (days with no trades, such as record dates, are left out). ` +
@@ -616,7 +624,7 @@
       : side === "sell"
       ? `Sell = more likely to hit its stop than its take-profit while not cheap, or stretched 20%+ above its usual price level without upside odds. Worst first.`
       : `Buy = take-profit first beats stop first by 15+ points, the price is below its usual level, the share is not Turning down or falling hard, a falling share shows a turn-up sign, and in a gloomy or overheated market it is doing better than the market.`;
-    const showExtras = side === "buy" && !sector && !phase && !paidup && !rr;
+    const showExtras = side === "buy" && !sector && !phase && !paidup && !rr && !fl;
     const wrongSide = side === "volume" ? 0 : list.filter(r => r.s.verdict !== (side === "buy" ? "Buy" : "Sell")).length;
     return h("div", null,
       moodBanner(s.mood),
@@ -634,11 +642,19 @@
           h("option", { value: "" }, "Any paid-up"), PAIDUP.map(x => h("option", { value: x, selected: paidup === x ? "" : null },
             `${x} paid-up (${PAIDUP_RANGE[x]}) · ${s.stocks.filter(r => r.paidup === x && !NON_SHARE.has(r.sector)).length}`))),
         side !== "buy" ? null : (() => {
-          const pool = pickPool(sector, phase, paidup, "").filter(r => r.s.verdict === "Buy");
+          const pool = pickPool(sector, phase, paidup, "", fl).filter(r => r.s.verdict === "Buy");
           const n = f => `${pool.filter(r => rrOk(r, f)).length} Buys`;
           return h("select", { "aria-label": "Reward : risk", onchange: e => { S.rr = e.target.value; route(); } },
             h("option", { value: "" }, `Any reward : risk (${n("")})`),
             RR_OPTS.map(([v, l]) => h("option", { value: v, selected: rr === v ? "" : null }, `${l} (${n(v)})`)));
+        })(),
+        (() => {
+          const want = side === "sell" ? "Sell" : "Buy";
+          const pool = pickPool(sector, phase, paidup, rr, "").filter(r => side === "volume" || r.s.verdict === want);
+          const n = f => `${pool.filter(r => flowOk(r, f)).length}${side === "volume" ? "" : " " + want + "s"}`;
+          return h("select", { "aria-label": "Smart money and retest", onchange: e => { S.flow = e.target.value; route(); } },
+            h("option", { value: "" }, `Any smart money / retest (${n("")})`),
+            FLOW_OPTS.map(([v, l]) => h("option", { value: v, selected: fl === v ? "" : null }, `${l} (${n(v)})`)));
         })())),
       vswitch,
       study ? null : dist(),
@@ -754,7 +770,7 @@
           : results.appendChild(h("div", { class: "empty" }, `No share matches “${S.q}”`));
       }
       const col = COLS.find(c => c[0] === S.sort.key) || COLS[4];
-      const rows = s.stocks.filter(r => (!q || r.sym.includes(q)) && ["sector", "type", "cat", "paidup"].every(k => !f[k] || r[k] === f[k]) && rrOk(r, f.rr))
+      const rows = s.stocks.filter(r => (!q || r.sym.includes(q)) && ["sector", "type", "cat", "paidup"].every(k => !f[k] || r[k] === f[k]) && rrOk(r, f.rr) && flowOk(r, f.flow))
         .sort((a, b) => {
           const x = col[3](a), y = col[3](b);
           if (x == null) return 1; if (y == null) return -1;
@@ -781,7 +797,10 @@
       h("div", { class: "filters" }, sel("sector", "sectors"), sel("type", "types"), sel("cat", "categories"), sel("paidup", "paid-up sizes"),
         h("select", { "aria-label": "Reward : risk", onchange: e => { f.rr = e.target.value; render(); } },
           h("option", { value: "" }, "Any reward : risk"),
-          RR_OPTS.map(([v, l]) => h("option", { value: v, selected: f.rr === v ? "" : null }, `${l} (${s.stocks.filter(r => rrOk(r, v)).length})`))), count),
+          RR_OPTS.map(([v, l]) => h("option", { value: v, selected: f.rr === v ? "" : null }, `${l} (${s.stocks.filter(r => rrOk(r, v)).length})`))),
+        h("select", { "aria-label": "Smart money and retest", onchange: e => { f.flow = e.target.value; render(); } },
+          h("option", { value: "" }, "Any smart money / retest"),
+          FLOW_OPTS.map(([v, l]) => h("option", { value: v, selected: f.flow === v ? "" : null }, `${l} (${s.stocks.filter(r => flowOk(r, v)).length})`))), count),
       box);
   }
 
@@ -1312,7 +1331,7 @@
           "So far none of these readings beat the average share by much: they describe what the money is doing, they are not a buy signal on their own. ",
           "A failed retest has done worst, so treat it as a warning. They are not used in the tag.")) : null,
       h("div", { class: "small muted", style: "margin-top:6px" },
-        "Accumulation: over the last 20 sessions the price stayed in a box under 12% tall (between −5% and +8% overall), turnover ran above its 6-month norm, and at least 20% more turnover came on up days than on down days. Strong: also closes mostly near the day's high and bigger trades than usual. Distribution is the mirror. ",
+        "Accumulation: over the last 20 sessions the price stayed in a box under 12% tall (between −5% and +8% overall), turnover ran above its 6-month norm, and at least 20% more turnover came on up days than on down days. Strong: also closes mostly near the day's high and bigger trades than usual. Distribution is the mirror. Each is flagged only after it has held 3 sessions in a row, and only while closes are not mostly near the day's low (buying) or high (selling). ",
         "Retest: after a volume-backed breakout 3–30 sessions ago the price ran 3%+ above the level it cleared, then today's low came back to within 3% of it and it closed no more than 1% under it. Failed: it closed 3%+ under that level in the last 5 sessions."));
   }
   async function viewStock(sym) {

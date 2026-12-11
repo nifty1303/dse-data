@@ -331,6 +331,7 @@ def breakout(c, h, l, val, traded):
 SM_DAYS = 20        # smart-money read: the last 20 sessions
 SM_RANGE = 0.12     # price held in a tight box: highest close under 12% above the lowest
 SM_MOVE = (-0.05, 0.08)   # and not already running or collapsing over those 20 sessions
+SM_HOLD = 3         # shown after 3 sessions in a row
 SM_FLOW = 0.20      # net turnover: up-day minus down-day turnover, 20%+ of all turnover
 
 
@@ -344,6 +345,7 @@ def smart_money(c, h, l, v, val, ret, vol_ratio20, trade_size):
          + closes mostly near the day's high (money flow) + bigger trades than usual
       1  Accumulation: box + net up-day turnover 20%+ + turnover above its 6-month norm
      -1  Distribution: box + net down-day turnover 20%+ + turnover above its 6-month norm
+    Each is shown only after 3 sessions in a row and while the money flow agrees (see below).
     """
     side = np.sign(ret.fillna(0))
     tot = val.rolling(SM_DAYS, min_periods=15).sum().replace(0, np.nan)
@@ -365,6 +367,12 @@ def smart_money(c, h, l, v, val, ret, vol_ratio20, trade_size):
         prev = st[t - 1] if t else 0
         same = (sv[t] == sv[t - 1]) if t else np.zeros(sv.shape[1], bool)
         st[t] = np.where(sv[t] != 0, np.where(same, prev + 1, 1), 0)
+    # Shown only once the footprint has held SM_HOLD sessions in a row, and only while the money flow
+    # agrees (buying: closes not mostly near the day's low; selling: not mostly near the high), so a
+    # window that merely drops an old run doesn't flash a one-day signal.
+    streak = pd.DataFrame(st, index=c.index, columns=c.columns)
+    shown = (streak >= SM_HOLD) & (((state > 0) & (cmf >= 0)) | ((state < 0) & (cmf <= 0)))
+    state = state.where(shown, 0.0)
     ok = c.notna()
     return {"sm_state": state.where(ok), "sm_flow": flow.clip(-1, 1).where(ok), "sm_cmf": cmf.clip(-1, 1).where(ok),
             "sm_box": box.where(ok), "sm_move": mv.where(ok),

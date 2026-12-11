@@ -119,6 +119,7 @@ def build(m):
     keep = set(out["w3"]["sectors"]) if out["w3"] else set(grid)
     out["map"] = {"weeks": [str(x.date()) for x in mw], "sectors": {k: v for k, v in grid.items() if k in keep}}
     out["alerts"] = alerts(val, up_v, dn_v, sector, wk_of, keep)
+    out["breakouts"] = breakouts(m, syms, sector, val, keep)
     out["headline"] = headline(out)
     return out
 
@@ -203,3 +204,51 @@ def headline(f):
         parts.append(f"Over {WEEKS_LONG} weeks: " + (f"in {', '.join(i)}" if i else "no clear inflow")
                      + (f"; out {', '.join(o)}" if o else "") + ".")
     return " ".join(parts)
+
+
+BO_DAY, BO_DAY_X = 0.025, 2.0      # one session: sector beats the market by 2.5%+ on 2x+ its usual turnover
+BO_2DAY, BO_2DAY_X = 0.04, 1.5     # or two sessions: 4%+ ahead on 1.5x+ turnover
+BO_RECENT = 5                      # sessions an alert stays listed
+LEADERS = 5
+
+
+def breakouts(m, syms, sector, val, keep):
+    """Daily sector breakout: a sector's shares jump together on heavy turnover. Checked after every close, so a
+    surge on Sunday shows on Sunday evening. Backtest (Dec 2024 - Nov 2026, buying at the next close, vs the average
+    share): the sector gained +0.9% to +2.1% more over 2-4 weeks on average, but ~60% of breakouts faded and the
+    typical share lagged; the shares already up most (leaders) gained +2.8% to +5.3% over 4 weeks."""
+    c = m.close[syms]
+    ret = c.pct_change(fill_method=None).clip(-0.5, 0.5)
+    live = val.rolling(20).mean() > 0.3
+    lr = ret.where(live.shift(1, fill_value=False))
+    rel = lr.T.groupby(sector).mean().T.sub(lr.mean(axis=1), axis=0)
+    V = val.T.groupby(sector).sum().T
+    avg = V.rolling(40, min_periods=30).mean().shift(1)
+    x1, x2 = V / avg, V.rolling(2).sum() / (2 * avg.shift(1))
+    r2 = rel.rolling(2).sum()
+    nlive = live.T.groupby(sector).sum().T
+    fire = ((rel >= BO_DAY) & (x1 >= BO_DAY_X)) | ((r2 >= BO_2DAY) & (x2 >= BO_2DAY_X))
+    fire = fire & (nlive >= 3)
+    fire = fire[[k for k in fire.columns if k in keep]]
+    dates, n = m.dates, len(m.dates)
+    items = []
+    for i in range(n - BO_RECENT, n):
+        for s in fire.columns[fire.iloc[i].values]:
+            if any(e["sector"] == s for e in items):
+                continue                                   # keep the first day of a run
+            members = [k for k in sector.index[sector == s] if live.iloc[i][k]]
+            r5 = (c.iloc[i][members] / c.iloc[max(i - 5, 0)][members] - 1).dropna().sort_values(ascending=False)
+            since = (c.iloc[-1][members] / c.iloc[i][members] - 1)
+            mk = (c.iloc[-1] / c.iloc[i] - 1).where(live.iloc[i]).mean()
+            items.append({
+                "sector": s, "date": str(dates[i]), "ago": n - 1 - i,
+                "rel_day": _r(rel.iloc[i][s], 4), "rel_2day": _r(r2.iloc[i][s], 4),
+                "x": _r(x1.iloc[i][s], 2), "x2": _r(x2.iloc[i][s], 2),
+                "up": int((ret.iloc[i][members] > 0).sum()), "n": len(members),
+                "since": _r(since.mean() - mk, 4) if i < n - 1 else None,
+                "leaders": [{"sym": k, "r5": _r(v, 4), "day": _r(ret.iloc[i][k], 4), "since": _r(since[k], 4) if i < n - 1 else None,
+                             "to": _r(val.iloc[i][k], 2)} for k, v in (r5[r5 > 0].head(LEADERS) if (r5 > 0).any() else r5.head(2)).items()],
+            })
+    items.sort(key=lambda e: (e["ago"], -(e["rel_day"] or 0)))
+    return {"asof": str(dates[-1]), "items": items,
+            "rule": {"day": BO_DAY, "day_x": BO_DAY_X, "two_day": BO_2DAY, "two_day_x": BO_2DAY_X, "recent": BO_RECENT}}

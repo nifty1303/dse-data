@@ -607,12 +607,19 @@
       h("div", { class: "chips small" }, ORDER.filter(k => v[k]).map(k => h("span", null, badge(k), " ", v[k]))));
   }
 
+  // Under a Top list position: the share's rank among all shares with its tag, when the two differ (sector cap)
+  function rankNote(r, pos, side) {
+    const k = sideRank(r);
+    if (!k || (side !== "buy" && side !== "sell") || k.top !== pos || k.pos === pos) return null;
+    return h("small", { class: "muted", style: "display:block;font-size:10px;font-weight:600;margin-top:2px",
+      title: `${k.v} #${k.pos} of ${k.n} today; #${pos} on this list because it takes at most 4 shares per sector` }, `${k.v} #${k.pos}`);
+  }
   function pickCard(r, pos, side) {
     const o = r.s;
     const lines = (side === "sell" ? o.caution : o.why).slice(0, 2);
     return h("div", { class: "pick", tabindex: 0, onclick: () => go(r.sym), onkeydown: e => e.key === "Enter" && go(r.sym) },
       h("div", { class: "top" },
-        h("div", { class: "rank" }, pos, move(o)),
+        h("div", { class: "rank" }, pos, move(o), rankNote(r, pos, side)),
         h("div", { class: "name" }, h("div", null, h("span", { class: "sym" }, r.sym), " ", badge(o.verdict), " ", breakFlag(r), " ", flowFlags(r)),
           h("div", { class: "meta" }, `${r.sector} · Category ${r.cat}`), h("div", null, phaseChip(o), " ", tags(r))),
         h("div", { class: "price" }, h("b", null, num(r.close)), h("span", { class: "small " + (r.chg >= 0 ? "up" : "down") }, spct(r.chg))),
@@ -923,7 +930,8 @@
     ["float_cr", "Free float", r => r.float_pct != null ? `${num(r.float_pct, 0)}% · ${cr(r.float_cr)}` : "–", r => r.float_cr, "r"],
   ];
   // Buy / Sell rank of a share: its place among all shares with that tag, best first, in the same score order as
-  // the Top picks list (score for Buy, sscore for Sell), plus its place in today's Top 20 list when it is on it.
+  // the Top picks list (score for Buy, sscore for Sell), and its place on today's Top list (at most 4 per sector,
+  // so the two numbers differ once a sector already has 4 shares higher up). Every rank shown reads from here.
   function sideRank(r) {
     const v = r.s.verdict, side = v === "Buy" ? "buy" : v === "Sell" ? "sell" : null;
     if (!side || NON_SHARE.has(r.sector)) return null;
@@ -931,18 +939,24 @@
     if (!c[side]) {
       const by = side === "sell" ? "sscore" : "score";
       const all = S.summary.stocks.filter(x => x.s.verdict === v && !NON_SHARE.has(x.sector)).sort((a, b) => b.s[by] - a.s[by]);
-      c[side] = { all: new Map(all.map((x, i) => [x.sym, i + 1])), n: all.length,
+      const ahead = new Map(), seen = {};
+      all.forEach(x => { ahead.set(x.sym, seen[x.sector] || 0); seen[x.sector] = (seen[x.sector] || 0) + 1; });
+      c[side] = { all: new Map(all.map((x, i) => [x.sym, i + 1])), n: all.length, ahead,
         top: new Map(pickList(side, "", "", "", "").map((x, i) => [x.sym, i + 1])) };
     }
     const k = c[side], pos = k.all.get(r.sym);
-    return pos ? { side, v, pos, n: k.n, top: k.top.get(r.sym) } : null;
+    return pos ? { side, v, pos, n: k.n, top: k.top.get(r.sym), capped: !k.top.get(r.sym) && k.ahead.get(r.sym) >= 4 && pos <= 40 } : null;
   }
   function rankChip(r) {
     const k = sideRank(r);
     if (!k) return null;
-    return h("span", { class: "rankchip rc-" + k.side,
-      title: `${k.v} rank ${k.pos} of the ${k.n} shares tagged ${k.v} today, best first` + (k.top ? `; #${k.top} on the Top ${k.side === "sell" ? "sell" : "buy"} list (at most 4 per sector)` : "; not in the Top 20 list") },
-      `${k.v} #${k.pos}`, h("small", null, ` of ${k.n}`), k.top ? h("small", null, ` · Top list #${k.top}`) : null);
+    const list = `Top ${k.side === "sell" ? "sell" : "buy"} list`;
+    const why = k.top ? `#${k.top} on the ${list}` + (k.top !== k.pos ? ` (the list takes at most 4 shares per sector, so shares of fuller sectors above it are left out)` : "")
+      : k.capped ? `not on the ${list}: 4 or more ${r.sector} shares rank higher and the list takes at most 4 per sector`
+      : `not on the ${list} (it shows the best 20, at most 4 per sector)`;
+    return h("span", { class: "rankchip rc-" + k.side, title: `${k.v} rank ${k.pos} of the ${k.n} shares tagged ${k.v} today, best first; ${why}` },
+      k.top ? [`${list.replace(" list", "")} #${k.top}`, h("small", null, ` · ${k.v} #${k.pos} of ${k.n}`)]
+        : [`${k.v} #${k.pos}`, h("small", null, ` of ${k.n} · ` + (k.capped ? `not on Top list (${r.sector} already has 4)` : "not on Top list"))]);
   }
   function quickCard(r) {
     const o = r.s;

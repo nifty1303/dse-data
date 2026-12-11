@@ -491,3 +491,5 @@ nav.tabs a.nav-season.on { background: var(--season); color: #fff; }
 .flowflag.out::before { content: "▼"; font-size: 10px; }
 .flowline { margin: 4px 0; color: var(--ink-2); }
 tr.hl td { font-weight: 700; background: var(--surface-2); }
+.flowflag.spring { background: linear-gradient(90deg, var(--buy-strong), var(--buy)); color: #fff; border-color: var(--buy-strong); box-shadow: 0 1px 4px rgba(15,157,88,.35); }
+.flowflag.spring::before { content: "⚡"; font-size: 12px; }

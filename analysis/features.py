@@ -179,6 +179,7 @@ def build(m):
     W.update(support_zone(c))
     W.update(smart_money(c, h, l, v, val, ret, W["vol_ratio20"], W["trade_size"]))
     W.update(retest(c, l, W["brk_last_days"], W["brk_last_dist"]))
+    W.update(spring(W["sm_state"], W["vol_breakout"], W["vol_breakout5"]))
 
     # ---- D. liquidity
     W["liq_value"] = np.log1p(_median(val, 60, 20))
@@ -377,6 +378,23 @@ def smart_money(c, h, l, v, val, ret, vol_ratio20, trade_size):
     return {"sm_state": state.where(ok), "sm_flow": flow.clip(-1, 1).where(ok), "sm_cmf": cmf.clip(-1, 1).where(ok),
             "sm_box": box.where(ok), "sm_move": mv.where(ok),
             "sm_days": pd.DataFrame(st, index=c.index, columns=c.columns).where(ok)}
+
+
+SPRING_LOOK = 20    # breakout after accumulation: accumulation flagged in the 20 sessions before the breakout
+
+
+def spring(sm_state, vb, vb5):
+    """
+    Volume-backed breakout that comes after smart-money accumulation (display only, not a model input):
+      2  breakout today, with accumulation (3+ sessions, money flow agreeing) flagged in the 20 sessions before it
+      1  that breakout was in the last 5 sessions and the price still holds above the level it cleared
+    """
+    acc_before = (sm_state > 0).astype(float).shift(1).rolling(SPRING_LOOK, min_periods=1).max() > 0
+    today = (vb > 0) & acc_before
+    last_was = today.astype(float).where(vb > 0).ffill().fillna(0) > 0      # the latest breakout came after accumulation
+    held = (vb5 > 0) & last_was
+    state = pd.DataFrame(0.0, index=vb.index, columns=vb.columns).mask(held, 1.0).mask(today, 2.0)
+    return {"spring": state.where(vb.notna())}
 
 
 RT_FROM, RT_TO = 3, 30   # a retest of a volume-backed breakout 3-30 sessions old
@@ -725,5 +743,5 @@ FEATURES = [f for fs in ANGLES.values() for f in fs]
 # shares beat others. Backtests improved without it, so it drives the warning banner only.
 MODEL_ANGLES = {a: cols for a, cols in ANGLES.items() if a != "Market mood"}
 MODEL_FEATURES = [f for fs in MODEL_ANGLES.values() for f in fs]
-INFO_COLS = ["sm_state", "sm_flow", "sm_cmf", "sm_box", "sm_move", "sm_days", "rt_state", "rt_peak_dist", "rt_low_dist", "brk_level_dist", "brk_last_days", "brk_last_dist", "res_top_dist", "sup_dist", "sup_bot_dist", "sup_touches", "ma5_vs_ma10", "off_low10", "dd20", "up20", "fair_shift", "stop_basis", "target_basis", "up_room", "down_risk", "leg_days", "leg_move", "up_len", "dn_len", "up_pct", "dn_pct",
+INFO_COLS = ["spring", "sm_state", "sm_flow", "sm_cmf", "sm_box", "sm_move", "sm_days", "rt_state", "rt_peak_dist", "rt_low_dist", "brk_level_dist", "brk_last_days", "brk_last_dist", "res_top_dist", "sup_dist", "sup_bot_dist", "sup_touches", "ma5_vs_ma10", "off_low10", "dd20", "up20", "fair_shift", "stop_basis", "target_basis", "up_room", "down_risk", "leg_days", "leg_move", "up_len", "dn_len", "up_pct", "dn_pct",
              "n_legs", "regularity", "exit_days", "med_trades", "trend_eff", "uc_hits250", "history_days"]

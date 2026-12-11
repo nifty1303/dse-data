@@ -22,7 +22,7 @@ from .prep import NON_EQUITY
 
 MIN_HISTORY = 60
 SMOOTH_DAYS = 3
-SECTOR_CAP = 4
+SECTOR_CAP = None      # no per-sector limit on the Top list (user's choice, Dec 2026)
 TOP_N = 20
 VERDICTS = [(0.72, "Strong Buy"), (0.58, "Buy"), (0.50, "Lean Buy"),
             (0.42, "Lean Sell"), (0.28, "Sell"), (-1, "Strong Sell")]
@@ -182,14 +182,14 @@ def sell_score(buy, sell, conf):
 
 
 def top_list(table, n=TOP_N, cap=SECTOR_CAP, score="rank_score"):
-    """Top n by score, at most `cap` per sector; returns (top, also_strong by sector)."""
+    """Top n by score (at most `cap` per sector when a cap is given); returns (top, also_strong by sector)."""
     ordered = table[~table["sector"].isin(NON_EQUITY)].sort_values(score, ascending=False)
     picked, count, also = [], {}, {}
     for sym, row in ordered.iterrows():
         if len(picked) >= n:
             break
         sec = row["sector"]
-        if count.get(sec, 0) < cap:
+        if cap is None or count.get(sec, 0) < cap:
             picked.append(sym)
             count[sec] = count.get(sec, 0) + 1
         elif len(also.setdefault(sec, [])) < 3:

@@ -458,7 +458,10 @@ def smart_text(p, st, vr, tsz):
         return lead + f"{side}, {box}, {vol}" + (f", and {size}" if st == 2 else "") + "."
     if st == -1:
         return f"Distribution: steady selling into a flat price. {side}, {box}, {vol}."
-    return f"No clear smart-money footprint: {side}; {box}; {vol}."
+    n = 0 if pd.isna(p["sm_days"]) else int(p["sm_days"])
+    wait = (f" The pattern has held {n} session{'s' if n > 1 else ''} so far; it is flagged after 3 in a row with the money flow agreeing."
+            if n else "")
+    return f"No clear smart-money footprint: {side}; {box}; {vol}.{wait}"
 
 
 def rt_info(p, price, dates=None):

@@ -102,6 +102,42 @@ def room_check(tables_all, lab, res, universe):
                 "gross": float(x["res"].mean())} for k, x in d.groupby("room")}
 
 
+FLOW_KEYS = {"strong": ("sm_state", 2), "accum": ("sm_state", 1), "distrib": ("sm_state", -1),
+             "retest": ("rt_state", 1), "failed": ("rt_state", -1)}
+
+
+def flow_check(W, tables_all, lab_w, res_w, universe):
+    """How shares did after each smart-money / retest reading (display only, see features.smart_money / retest).
+    every: all shares on every day with a finished month, the trade result also against that day's average share.
+    buys: Buy-tagged shares on unseen days, against all Buys of the same day."""
+    cols = [s for s in universe if s in lab_w.columns]
+    lab, res = lab_w[cols], res_w[cols]
+    live = W["type_dead"][cols].fillna(1) == 0
+    base = res.where(live)
+    day_avg = base.mean(axis=1)
+    out = {"every": {}, "buys": {}}
+
+    def stats(mask, ref):
+        x, r = lab.where(mask).stack().dropna(), res.where(mask)
+        if not len(x):
+            return {"n": 0}
+        return {"n": int(len(x)), "target": float((x == 1).mean()), "stop": float((x == -1).mean()),
+                "gross": float(r.stack().mean()), "vs": float(r.sub(ref, axis=0).stack().mean())}
+    out["every"]["all"] = stats(live & res.notna(), day_avg)
+    for k, (col, v) in FLOW_KEYS.items():
+        out["every"][k] = stats(live & (W[col][cols] == v), day_avg)
+    days = [d for d in tables_all if d in lab.index]
+    buy = pd.DataFrame(False, index=lab.index, columns=cols)
+    for d in days:
+        b = tables_all[d].index[tables_all[d]["verdict"] == "Buy"].intersection(cols)
+        buy.loc[d, b] = True
+    buy_avg = res.where(buy).mean(axis=1)
+    out["buys"]["all"] = stats(buy & res.notna(), buy_avg)
+    for k, (col, v) in FLOW_KEYS.items():
+        out["buys"][k] = stats(buy & (W[col][cols] == v), buy_avg)
+    return out
+
+
 def edge_deciles(tables_all, lab, res, universe):
     """Every unseen day, shares split into 10 equal groups by lead (target-first minus stop-first chance)."""
     d = pd.concat([t[["buy", "sell"]].assign(date=k) for k, t in tables_all.items()])
@@ -168,6 +204,11 @@ def main():
     rcheck = room_check(tables_all, lab, res, shares)
     for k, r in rcheck.items():
         log(f"  Buy, resistance {k:6s} n={r['n']}: target first {r['target']:.0%}, stop first {r['stop']:.0%}, avg trade {r['gross']:+.2%}")
+    fcheck = flow_check(ex["wide"], tables_all, lab_w, res_w, shares)
+    for grp, rows in fcheck.items():
+        for k, r in rows.items():
+            if r.get("n"):
+                log(f"  {grp:5s} {k:8s} n={r['n']:6d}: target first {r['target']:.0%}, stop first {r['stop']:.0%}, avg trade {r['gross']:+.2%}, vs same day {r['vs']:+.2%}")
     for r in deciles:
         log(f"  group {r['group']:2d}: lead {r['edge']:+.2f}, target {r['target']:.0%}, stop {r['stop']:.0%}, net {r['net']:+.2%}")
     log(f"top20 race trades {summary['top20_total']:+.1%} vs market {summary['market_total']:+.1%}, "
@@ -196,7 +237,7 @@ def main():
     today = m.dates[-1]
     extra = {
         "goal": goal, "buy_lead": E.BUY_LEAD, "junk_lead": E.JUNK_LEAD, "sell_dev": E.SELL_DEV, "no_buy_phases": list(E.NO_BUY_PHASES), "cost": E.COST, "base_target": base_t, "base_stop": base_s,
-        "flat_avg": flat_avg, "verdict_check": tcheck, "deciles": deciles, "room_check": rcheck,
+        "flat_avg": flat_avg, "verdict_check": tcheck, "deciles": deciles, "room_check": rcheck, "flow_check": fcheck,
         "sell_by": (pd.Timestamp(today) + pd.Timedelta(days=1) + pd.DateOffset(months=1)).strftime("%Y-%m-%d"),   # bought next session
         "phase_text": E.PHASE_TEXT,
         "base": cal_live["base"], "month_raw": cal_live["month_raw"], "weekday_raw": cal_live["weekday_raw"],

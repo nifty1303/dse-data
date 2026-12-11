@@ -269,6 +269,44 @@
         (c && c.n >= 100 ? `. Past Buys like this: ${pct(c.target)} take-profit, ${pct(c.stop)} stop (avg ${spct(c.gross)}).` : ".") },
       `Must break Tk ${num(z.lo)} · ${spct(z.dist)}`);
   }
+  // Smart-money footprint (last 20 sessions) and retest of the latest volume breakout (features.smart_money / retest).
+  // Display only: they don't change the tag. FLOWCHK says how shares like this did before (analyze.flow_check).
+  const SM_KEY = { 2: "strong", 1: "accum", "-1": "distrib" }, RT_KEY = { 1: "retest", "-1": "failed" };
+  function flowPast(key) {
+    const fc = HZ().flow_check;
+    const e = fc && fc.every && fc.every[key], a = fc && fc.every && fc.every.all;
+    if (!e || !a || e.n < 200) return "";
+    return ` Before (Oct 2024 to now, ${e.n.toLocaleString()} cases): ${pct(e.target)} reached the take-profit first and ${pct(e.stop)} hit the stop, ` +
+      `vs ${pct(a.target)} / ${pct(a.stop)} for any share; the month's result was ${spct(e.vs, 1)} vs the average share that day.`;
+  }
+  function smFlag(r) {
+    const m = r.sm;
+    if (!m || !m.state) return null;
+    const lbl = m.state === 2 ? "Smart money buying ★" : m.state === 1 ? "Smart money buying" : "Smart money selling";
+    return h("span", { class: "flowflag " + (m.state > 0 ? "in" : "out"), title: m.text + flowPast(SM_KEY[m.state]) },
+      `${lbl} · ${m.days}d`);
+  }
+  function rtFlag(r) {
+    const t = r.rt;
+    if (!t || !t.state) return null;
+    return h("span", { class: "flowflag " + (t.state > 0 ? "rt" : "out"), title: t.text + flowPast(RT_KEY[t.state]) },
+      t.state > 0 ? `Retest holding Tk ${num(t.level)}` : `Retest failed Tk ${num(t.level)}`);
+  }
+  function flowFlags(r) {
+    const a = smFlag(r), b = rtFlag(r);
+    return a || b ? h("span", { class: "flowflags" }, a, b) : null;
+  }
+  // One line on the pick card saying what the flags mean for this share
+  function flowLine(r) {
+    const m = r.sm, t = r.rt, bits = [];
+    if (m && m.state) bits.push(h("span", null, h("b", { class: m.state > 0 ? "up" : "down" }, m.state > 0 ? (m.state === 2 ? "Strong accumulation" : "Accumulation") : "Distribution"),
+      ` for ${m.days} session${m.days === 1 ? "" : "s"}: ${pct(Math.abs(m.flow))} net turnover on ${m.flow >= 0 ? "up" : "down"} days, volume ${num(m.volx, 1)}× normal, price in a ${pct(m.box)} box`));
+    if (t && t.state) bits.push(h("span", null, h("b", { class: t.state > 0 ? "up" : "down" }, t.state > 0 ? "Retest holding" : "Retest failed"),
+      t.state > 0 ? `: back at the Tk ${num(t.level)} breakout level of ${t.date} and holding above it (close ${spct(t.dist, 1)})`
+        : `: closed ${pct(Math.abs(t.dist), 1)} under the Tk ${num(t.level)} breakout level of ${t.date}`));
+    if (!bits.length) return null;
+    return h("div", { class: "flowline small" }, ...bits.flatMap((b, i) => i ? [" · ", b] : [b]));
+  }
   function brkTags(r) {
     const b = r.brk, z = r.res;
     return [b && b.state !== "none" ? h("span", { class: "tag brk", title: b.state === "today"
@@ -281,7 +319,7 @@
   function tags(r) {
     const junk = /junk/i.test(r.type);
     return [...brkTags(r), h("span", { class: junk ? "tag junk" : "tag" }, r.type),
-      r.stage && r.stage !== "Quiet" ? h("span", { class: junk ? "tag junk" : "tag" }, r.stage + " stage") : null,
+      r.stage && r.stage !== "Quiet" && r.stage !== "Accumulation" ? h("span", { class: junk ? "tag junk" : "tag" }, r.stage + " stage") : null,
       r.paidup ? h("span", { class: "tag", title: `Paid-up ${cr(r.paidup_cr)} (${PAIDUP_RANGE[r.paidup]})` },
         `${r.paidup} paid-up · ${cr(r.paidup_cr)}`) : null,
       r.float_pct != null ? h("span", { class: thinFloat(r) ? "tag junk" : "tag",
@@ -364,13 +402,14 @@
     return h("div", { class: "pick", tabindex: 0, onclick: () => go(r.sym), onkeydown: e => e.key === "Enter" && go(r.sym) },
       h("div", { class: "top" },
         h("div", { class: "rank" }, pos, move(o)),
-        h("div", { class: "name" }, h("div", null, h("span", { class: "sym" }, r.sym), " ", badge(o.verdict), " ", breakFlag(r)),
+        h("div", { class: "name" }, h("div", null, h("span", { class: "sym" }, r.sym), " ", badge(o.verdict), " ", breakFlag(r), " ", flowFlags(r)),
           h("div", { class: "meta" }, `${r.sector} · Category ${r.cat}`), h("div", null, phaseChip(o), " ", tags(r))),
         h("div", { class: "price" }, h("b", null, num(r.close)), h("span", { class: "small " + (r.chg >= 0 ? "up" : "down") }, spct(r.chg))),
         starBtn(r.sym)),
       pathChart(r),
       expBlock(o, r),
       h("div", { class: "tagwhy small" }, o.tag_why),
+      flowLine(r),
       planLine(r),
       h("div", { class: "nums" }, moveStat(o), confStat(o), stat("tagged for", o.tag_days >= 60 ? "60+ d" : `${o.tag_days}d`), rrStat(o)),
       lines.length ? h("ul", { class: "why" }, lines.map(t => h("li", null, t))) : null);
@@ -379,7 +418,7 @@
     const o = r.s;
     return h("div", { class: "mini", onclick: () => go(r.sym) },
       h("div", null, h("span", { class: "sym" }, r.sym), " ", h("span", { class: "muted small" }, `${num(r.close)} · TP ${pct(o.hit)} / stop ${pct(o.stop_p)} · ${o.phase}`)),
-      h("div", null, badge(o.verdict), " ", breakFlag(r)), bs(o));
+      h("div", null, badge(o.verdict), " ", breakFlag(r), " ", flowFlags(r)), bs(o));
   }
 
   // ---------- Top picks
@@ -687,14 +726,14 @@
   function quickCard(r) {
     const o = r.s;
     return h("div", { class: "qcard", onclick: () => go(r.sym) },
-      h("div", { class: "head" }, h("div", null, h("b", { style: "font-size:16px" }, r.sym), " ", badge(o.verdict), " ", rankChip(r), " ", breakFlag(r), " ",
+      h("div", { class: "head" }, h("div", null, h("b", { style: "font-size:16px" }, r.sym), " ", badge(o.verdict), " ", rankChip(r), " ", breakFlag(r), " ", flowFlags(r), " ",
         h("span", { class: "muted small" }, `${r.sector} · Cat ${r.cat}`)),
         h("div", { class: "num", style: "display:flex;align-items:center;gap:8px" }, h("b", null, num(r.close)), h("span", { class: "small " + (r.chg >= 0 ? "up" : "down") }, spct(r.chg)), starBtn(r.sym))),
       h("div", { class: "qgrid" },
         h("div", null, bs(o),
           h("div", { class: "mv" }, h("b", null, `TP ${spct(o.target_dist)} ${pct(o.hit)} · stop ${pct(o.stop_p)}`), ` · ${spct(r.dev2y)} vs usual level`,
             ` · ${o.phase} · Confidence ${o.conf}`),
-          h("div", { class: "tagwhy small" }, o.tag_why), srText(r), planLine(r)),
+          h("div", { class: "tagwhy small" }, o.tag_why), flowLine(r), srText(r), planLine(r)),
         pathChart(r)));
   }
   function viewAll() {
@@ -1233,6 +1272,49 @@
     ].filter(Boolean).flatMap(([k, v]) => [h("div", null, k), h("div", null, v)])),
       h("div", { class: "small muted", style: "margin-top:6px" }, "Breakout: close above the highest close of the previous 20 sessions on 2×+ the average turnover, closing in the upper half of the day's range; it keeps counting for 5 sessions while the price holds above that level. Resistance zone: swing highs of the last year (highest close within 10 sessions either side) within 3% of the nearest one above the price."));
   }
+  // Smart money and retest, in full (see analysis/features.py: smart_money, retest)
+  function flowCard(d) {
+    const m = d.sm, t = d.rt, fc = HZ().flow_check || {}, ev = fc.every || {}, by = fc.buys || {};
+    const kv = pairs => h("div", { class: "kv" }, pairs.filter(Boolean).flatMap(([k, v]) => [h("div", null, k), h("div", null, v)]));
+    const smState = !m ? "Not enough history" : m.state === 2 ? h("b", { class: "up" }, `Strong accumulation, ${m.days} session${m.days === 1 ? "" : "s"} in a row`)
+      : m.state === 1 ? h("b", { class: "up" }, `Accumulation, ${m.days} session${m.days === 1 ? "" : "s"} in a row`)
+      : m.state === -1 ? h("b", { class: "down" }, `Distribution, ${m.days} session${m.days === 1 ? "" : "s"} in a row`) : "No clear footprint";
+    const rtState = !t || !t.level ? "No volume breakout in the last year" : t.state === 1 ? h("b", { class: "up" }, "Retesting and holding")
+      : t.state === -1 ? h("b", { class: "down" }, "Retest failed") : t.days > 30 ? "Breakout too old to retest (over 30 sessions)" : "Not retesting now";
+    const row = (k, lbl) => {
+      const e = ev[k], b = by[k];
+      if (!e || !e.n) return null;
+      return h("tr", { class: (m && SM_KEY[m.state] === k) || (t && RT_KEY[t.state] === k) ? "hl" : "" }, h("td", null, lbl), h("td", { class: "r" }, e.n.toLocaleString()),
+        h("td", { class: "r" }, pct(e.target)), h("td", { class: "r" }, pct(e.stop)), h("td", { class: "r " + (e.vs >= 0 ? "up" : "down") }, spct(e.vs, 1)),
+        h("td", { class: "r " + (b && b.n >= 100 ? (b.vs >= 0 ? "up" : "down") : "muted") }, b && b.n >= 100 ? spct(b.vs, 1) : "few"));
+    };
+    return h("div", { class: "card" }, h("h3", null, "Smart money & retest"),
+      kv([
+        ["Smart money (last 20 sessions)", smState],
+        m ? ["Net turnover on up vs down days", h("span", { class: m.flow >= 0 ? "up" : "down" }, `${spct(m.flow, 0)} of all turnover`)] : null,
+        m ? ["Money flow (closes near high vs low)", spct(m.cmf, 0)] : null,
+        m ? ["Turnover vs 6-month norm", m.volx != null ? `${num(m.volx, 1)}×` : "–"] : null,
+        m ? ["Trade size vs usual", m.sizex != null ? `${num(m.sizex, 1)}×` : "–"] : null,
+        m ? ["Price box (20 sessions)", `${pct(m.box)} high to low · ${spct(m.move, 1)} overall`] : null,
+        ["Retest", rtState],
+        t && t.level ? ["Breakout level", `Tk ${num(t.level)} · ${t.date || t.days + " sessions ago"} · close ${spct(t.dist, 1)} vs it`] : null,
+        t && t.peak ? ["Highest close since", `Tk ${num(t.peak)}`] : null,
+      ]),
+      m && m.text ? h("p", { class: "small", style: "margin:8px 0 0" }, m.text) : null,
+      t && t.text ? h("p", { class: "small", style: "margin:6px 0 0" }, t.text) : null,
+      ev.all ? h("details", { class: "small", style: "margin-top:8px" }, h("summary", null, "How these readings did before"),
+        h("div", { class: "tbl-wrap" }, h("table", { class: "tbl small" }, h("thead", null, h("tr", null, h("th", null, "Reading"), h("th", { class: "r" }, "Cases"), h("th", { class: "r" }, "Take-profit first"),
+          h("th", { class: "r" }, "Stop first"), h("th", { class: "r" }, "Month vs avg share"), h("th", { class: "r" }, "Buys: vs other Buys"))),
+          h("tbody", null, row("all", "Any share"), row("strong", "Strong accumulation"), row("accum", "Accumulation"), row("distrib", "Distribution"),
+            row("retest", "Retest holding"), row("failed", "Retest failed")))),
+        h("p", { class: "muted" }, "Each case is a share on a day with that reading, traded with that day's plan (its own take-profit and stop, up to 20 sessions). ",
+          "\"Month vs avg share\" compares its result with the average share bought the same day, so a good or bad market doesn't flatter it. ",
+          "So far none of these readings beat the average share by much: they describe what the money is doing, they are not a buy signal on their own. ",
+          "A failed retest has done worst, so treat it as a warning. They are not used in the tag.")) : null,
+      h("div", { class: "small muted", style: "margin-top:6px" },
+        "Accumulation: over the last 20 sessions the price stayed in a box under 12% tall (between −5% and +8% overall), turnover ran above its 6-month norm, and at least 20% more turnover came on up days than on down days. Strong: also closes mostly near the day's high and bigger trades than usual. Distribution is the mirror. ",
+        "Retest: after a volume-backed breakout 3–30 sessions ago the price ran 3%+ above the level it cleared, then today's low came back to within 3% of it and it closed no more than 1% under it. Failed: it closed 3%+ under that level in the last 5 sessions."));
+  }
   async function viewStock(sym) {
     let d = S.cache[sym];
     if (!d) {
@@ -1252,7 +1334,7 @@
     const out = h("div", null,
       h("a", { class: "back", href: "#top", onclick: e => { if (history.length > 1) { e.preventDefault(); history.back(); } } }, "← Back"),
       h("div", { class: "hero" },
-        h("div", null, h("h1", null, d.sym, " ", starBtn(d.sym)), h("div", { class: "muted" }, `${d.sector} · Category ${d.cat}`), h("div", null, breakFlag(d), " ", tags(d))),
+        h("div", null, h("h1", null, d.sym, " ", starBtn(d.sym)), h("div", { class: "muted" }, `${d.sector} · Category ${d.cat}`), h("div", null, breakFlag(d), " ", flowFlags(d), " ", tags(d))),
         h("div", { style: "text-align:right" }, h("div", { class: "price num" }, num(d.close)), h("div", { class: d.chg >= 0 ? "up" : "down" }, spct(d.chg) + " today"))),
       h("div", { class: "grid two" },
         h("div", { class: "card decision" },
@@ -1289,6 +1371,7 @@
           ["Completed swings / regularity", `${m.n_legs ?? "–"} / ${m.regularity != null ? pct(m.regularity) : "–"}`],
         ])),
         brkCard(d),
+        flowCard(d),
         h("div", { class: "card" }, h("h3", null, "How the outlook changed"),
           h("div", { class: "small muted", style: "margin-bottom:4px" }, "Lead (take-profit chance minus stop chance, points) over the last 3 months"),
           histBox,

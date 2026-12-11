@@ -479,3 +479,15 @@ nav.tabs a.nav-season.on { background: var(--season); color: #fff; }
 .rankchip small { font-weight: 500; font-size: 11px; opacity: .85; }
 .rc-buy { color: var(--buy-ink); box-shadow: inset 0 0 0 1px var(--buy); }
 .rc-sell { color: var(--sell-ink); box-shadow: inset 0 0 0 1px var(--sell); }
+
+/* Smart money / retest flags (pick cards, search, share page) */
+.flowflags { display: inline-flex; flex-wrap: wrap; gap: 4px; vertical-align: middle; }
+.flowflag { display: inline-flex; align-items: center; gap: 4px; font-weight: 700; font-size: 12px; padding: 3px 10px; border-radius: 99px; white-space: nowrap; border: 1px solid transparent; cursor: help; }
+.flowflag.in { background: var(--buy-wash); color: var(--buy-ink); border-color: var(--buy); }
+.flowflag.in::before { content: "◆"; font-size: 10px; }
+.flowflag.rt { background: var(--buy-wash); color: var(--buy-ink); border-color: var(--buy); border-style: dashed; }
+.flowflag.rt::before { content: "↩"; }
+.flowflag.out { background: var(--sell-wash); color: var(--sell-ink); border-color: var(--sell); }
+.flowflag.out::before { content: "▼"; font-size: 10px; }
+.flowline { margin: 4px 0; color: var(--ink-2); }
+tr.hl td { font-weight: 700; background: var(--surface-2); }

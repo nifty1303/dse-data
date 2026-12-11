@@ -1317,6 +1317,181 @@
     return out;
   }
 
+  // ---------- Volume portfolio: the Volume spike list's top 20 tracked for 10 sessions, and top 1/3/5/10 bought every day
+  // (analysis/volport.py). Same principle as the Portfolio page: buy at the day's close, sell at the best price
+  // from session 3 (2 sessions' wait) to session 10; the plain 10-session hold is shown beside it.
+  async function viewVolPort(arg) {
+    if (!S.vport) {
+      const res = await fetch("data/volport.json", { cache: "no-cache" });
+      if (!res.ok) return h("div", { class: "note" }, "The volume portfolio isn't available yet. It appears after the next site update.");
+      S.vport = await res.json();
+    }
+    const V = S.vport;
+    if (!V.sets) return h("div", { class: "note" }, "The volume portfolio is being rebuilt. Please refresh in a few minutes.");
+    const R = V.rules, HOLD = R.hold;
+    const PSETS = PSETS_ALL.filter(x => V.sets[x[0]] && V.sets[x[0]].totals && V.sets[x[0]].totals.lots);
+    if (!PSETS.length) return h("div", { class: "note" }, "No volume portfolio days yet.");
+    const key = PSETS.some(x => x[0] === arg) ? arg : (S.vset || "top3");
+    S.vset = key;
+    const [, label, colorVar] = PSETS.find(x => x[0] === key);
+    const n = +key.slice(3);
+    const P = V.sets[key], T = P.totals;
+    const bdt = x => (x == null ? "–" : "Tk " + Math.round(x).toLocaleString("en-IN"));
+    const sbdt = x => (x == null ? "–" : (x > 0 ? "+" : x < 0 ? "−" : "") + "Tk " + Math.abs(Math.round(x)).toLocaleString("en-IN"));
+    const cls = x => (x == null ? "" : x >= 0 ? "up" : "down");
+    const SRC_LBL = { reconstructed: "rebuilt tag", backfilled: "backfilled", live: "live" };
+    const srcChip = s => h("span", { class: "vp-src vp-" + s, title: s === "reconstructed" ? "Before the site saved its tags: the tag the model gave that day, walk-forward (no later data)"
+      : s === "backfilled" ? "Tag the site saved that day, tracked after the fact" : "Tracked live" }, SRC_LBL[s] || s);
+
+    const segBtns = h("div", { class: "pseg", role: "tablist", "aria-label": "Portfolio size" },
+      PSETS.map(([k, l, c]) => h("a", { href: "#vport/" + k, role: "tab", "aria-selected": String(k === key), class: k === key ? "on" : "",
+        style: `--pc:var(${c})` }, l)));
+    const compare = h("div", { class: "tbl-wrap" }, h("table", null,
+      h("thead", null, h("tr", null, ["Portfolio", "Split of Tk 1,00,000", "Lots", "Max profit", "Return", "In profit", "Cash needed", "Return on cash", "Hold 10 sessions", "In profit"]
+        .map((c, i) => h("th", { class: i > 1 ? "r" : "" }, c)))),
+      h("tbody", null, PSETS.map(([k, l, c]) => {
+        const t = V.sets[k].totals, am = Object.values(V.sets[k].amounts);
+        const split = am.length === 1 ? "all on #1" : new Set(am).size === 1 ? `${bdt(am[0])} each` : am.map(a => Math.round(a / 1000) + "k").join(" / ");
+        return h("tr", { class: k === key ? "pcur" : "", style: `--pc:var(${c})`, onclick: () => { location.hash = "#vport/" + k; } },
+          h("td", null, h("span", { class: "pdot" }), h("b", null, l)), h("td", { class: "small" }, split),
+          h("td", { class: "r" }, String(t.lots || 0)), h("td", { class: "r " + cls(t.profit) }, sbdt(t.profit)),
+          h("td", { class: "r " + cls(t.ret) }, spct(t.ret, 1)), h("td", { class: "r" }, `${t.wins} of ${t.lots}`),
+          h("td", { class: "r" }, bdt(t.peak_cash)), h("td", { class: "r " + cls(t.peak_ret) }, spct(t.peak_ret, 1)),
+          h("td", { class: "r " + cls(t.profit10) }, `${sbdt(t.profit10)} (${spct(t.ret10, 1)})`), h("td", { class: "r" }, `${t.wins10} of ${t.lots}`));
+      }))));
+
+    const months = h("div", { class: "tbl-wrap" }, h("table", null,
+      h("thead", null, h("tr", null, ["Month", "Days", "Lots", "Bought", "Max profit", "Return", "Hold 10 sessions", "Return"].map((c, i) => h("th", { class: i ? "r" : "" }, c)))),
+      h("tbody", null, (P.months || []).map(mo => h("tr", null,
+        h("td", null, Charts.fmtDate(mo.month + "-01").replace(/^\d+\s/, "")), h("td", { class: "r" }, String(mo.days)), h("td", { class: "r" }, String(mo.lots)),
+        h("td", { class: "r" }, bdt(mo.invested)), h("td", { class: "r " + cls(mo.profit) }, sbdt(mo.profit)), h("td", { class: "r " + cls(mo.profit) }, spct(mo.profit / mo.invested, 1)),
+        h("td", { class: "r " + cls(mo.profit10) }, sbdt(mo.profit10)), h("td", { class: "r " + cls(mo.profit10) }, spct(mo.profit10 / mo.invested, 1)))))));
+
+    const lotRow = r => h("tr", { onclick: () => go(r.symbol) },
+      h("td", null, "#" + r.rank), h("td", null, h("b", null, r.symbol), " ", badge(r.verdict)),
+      h("td", { class: "r" }, `${num(r.spike, 1)}× `, h("span", { class: "small muted" }, `#${r.vrank}`)),
+      h("td", { class: "r" }, r.qty.toLocaleString("en-IN")), h("td", { class: "r" }, num(r.buy_price)), h("td", { class: "r" }, bdt(r.invested)),
+      h("td", null, Charts.fmtDate(r.best_date)), h("td", { class: "r g" }, num(r.sell_price)),
+      h("td", { class: "r" }, String(r.days_held)), h("td", { class: "r " + cls(r.profit) }, sbdt(r.profit)), h("td", { class: "r " + cls(r.ret) }, spct(r.ret, 1)),
+      h("td", { class: "r " + cls(r.ret10) }, spct(r.ret10, 1) + (r.status === "open" ? " so far" : "")));
+    const dayCard = (d, open) => h("details", { class: "card pday", open: open || null },
+      h("summary", null,
+        h("span", { class: "pd-date" }, Charts.fmtDate(d.date)),
+        h("span", { class: "pd-syms" }, d.lots.map(l => l.symbol).join(" · "), " ", srcChip(d.source)),
+        h("span", { class: "pd-inv small muted" }, bdt(d.invested)),
+        h("span", { class: "pd-pl" }, d.status === "open" ? h("span", { class: "small muted" }, "Open · best so far ") : null,
+          h("span", { class: cls(d.profit) }, `${sbdt(d.profit)} (${spct(d.ret, 1)})`),
+          h("span", { class: "small muted" }, d.status === "open" ? " · now " : " · 10-day "), h("span", { class: "small " + cls(d.ret10) }, spct(d.ret10, 1)))),
+      h("div", { class: "tbl-wrap" }, h("table", null,
+        h("thead", null, h("tr", null, ["Pick", "Share", "Spike · list #", "Shares", "Bought at", "Invested", "Best day", "Best price", "Session", "Max profit", "Return", "10-day close"]
+          .map((c, i) => h("th", { class: [2, 3, 4, 5, 7, 8, 9, 10, 11].includes(i) ? "r" : "" }, c)))),
+        h("tbody", null, d.lots.map(lotRow)))));
+
+    // ---- the top-20 tracker
+    const tracker = h("div");
+    const drawTracker = () => {
+      tracker.textContent = "";
+      const days = V.days || [];
+      if (!days.length) return;
+      let i = days.findIndex(x => x.date === S.vday);
+      if (i < 0) i = Math.max(0, days.findIndex(x => x.rows.some(r => r.sessions > 0)));
+      const D = days[i];
+      S.vday = D.date;
+      const sel = h("select", { "aria-label": "Day", onchange: e => { S.vday = e.target.value; drawTracker(); } },
+        days.map(x => h("option", { value: x.date, selected: x.date === D.date ? "" : null }, `${Charts.fmtDate(x.date)} · ${SRC_LBL[x.source]}`)));
+      const step = k => h("button", { class: "chip", type: "button", disabled: (k < 0 ? i === 0 : i === days.length - 1) ? "" : null,
+        onclick: () => { S.vday = days[i - k].date; drawTracker(); } }, k < 0 ? "Older ›" : "‹ Newer");
+      const cell = x => h("td", { class: "r vp-c " + cls(x), style: x == null ? null : `--a:${Math.min(1, Math.abs(x) / 0.12).toFixed(2)}` }, x == null ? "" : spct(x, 1));
+      const avg = k => { const v = D.rows.map(r => r[k]).filter(x => x != null); return v.length ? v.reduce((a, b) => a + b, 0) / v.length : null; };
+      tracker.appendChild(h("div", { style: "display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:8px" },
+        step(1), sel, step(-1), srcChip(D.source),
+        h("span", { class: "small muted" }, D.rows[0] && D.rows[0].sessions < HOLD ? `${D.rows[0].sessions} of ${HOLD} sessions so far` : `all ${HOLD} sessions done`)));
+      tracker.appendChild(h("div", { class: "tbl-wrap" }, h("table", { class: "vp-tbl" },
+        h("thead", null, h("tr", null, ["#", "Share", "Tag", "Spike", "Bought at", ...Array.from({ length: HOLD }, (_, j) => "D" + (j + 1)), `Max (D${R.first_sell}–${HOLD})`, "10-day"]
+          .map((c, j) => h("th", { class: j > 2 ? "r" : "" }, c)))),
+        h("tbody", null, D.rows.map(r => h("tr", { class: r.tag === "Sell" ? "vp-sell" : "", onclick: () => go(r.symbol) },
+          h("td", null, String(r.vrank)), h("td", null, h("b", null, r.symbol)), h("td", null, badge(r.tag)),
+          h("td", { class: "r" }, num(r.spike, 1) + "×"), h("td", { class: "r" }, num(r.buy_price)),
+          ...Array.from({ length: HOLD }, (_, j) => cell(r["d" + (j + 1)])),
+          h("td", { class: "r " + cls(r.best) }, h("b", null, spct(r.best, 1)), r.best_day ? h("div", { class: "small muted" }, "D" + r.best_day) : null),
+          h("td", { class: "r " + cls(r.r10 ?? r.last) }, r.r10 != null ? spct(r.r10, 1) : r.last != null ? spct(r.last, 1) + " now" : "–")))),
+        h("tfoot", null, h("tr", null, h("td", { colspan: 5 }, h("b", null, "Average of the 20")),
+          ...Array.from({ length: HOLD }, (_, j) => cell(avg("d" + (j + 1)))),
+          h("td", { class: "r " + cls(avg("best")) }, h("b", null, spct(avg("best"), 1))), h("td", { class: "r " + cls(avg("r10")) }, spct(avg("r10"), 1)))))));
+    };
+    drawTracker();
+
+    const ST = V.stats || {};
+    const stRow = (k, l) => { const s = ST[k]; if (!s || !s.n) return null;
+      return h("tr", null, h("td", null, l), h("td", { class: "r" }, s.n.toLocaleString("en-IN")),
+        h("td", { class: "r " + cls(s.best) }, h("b", null, spct(s.best, 1))), h("td", { class: "r " + cls(s.best_med) }, spct(s.best_med, 1)),
+        h("td", { class: "r" }, pct(s.hit5)), h("td", { class: "r" }, pct(s.hit10)),
+        h("td", { class: "r " + cls(s.r10) }, spct(s.r10, 1)), h("td", { class: "r " + cls(s.r10_med) }, spct(s.r10_med, 1)), h("td", { class: "r" }, pct(s.up10))); };
+    const statTbl = h("div", { class: "tbl-wrap" }, h("table", null,
+      h("thead", null, h("tr", null, ["Group", "Shares", "Avg max profit", "Median max", "Reached +5%", "Reached +10%", "Avg 10-day", "Median 10-day", "Up after 10"]
+        .map((c, i) => h("th", { class: i ? "r" : "" }, c)))),
+      h("tbody", null, stRow("all", h("b", null, "All top 20")), stRow("tag_Buy", "Tag Buy"), stRow("tag_Neutral", "Tag Neutral"), stRow("tag_Sell", "Tag Sell"),
+        stRow("rank_1_1", "List #1"), stRow("rank_2_3", "List #2–3"), stRow("rank_4_5", "List #4–5"), stRow("rank_6_10", "List #6–10"), stRow("rank_11_20", "List #11–20"))));
+
+    const am = Object.values(P.amounts);
+    const amts = n === 1 ? "all of it on the #1 share" : `${bdt(am[0])} for each of the top ${n}`;
+    const chart = h("div");
+    const sd = V.source_days || {};
+    const firstSaved = ((V.days || []).slice().reverse().find(x => x.source !== "reconstructed") || {}).date;
+    const out = h("div", { class: "pview", style: `--pc:var(${colorVar})` },
+      h("h1", null, "Volume portfolio"),
+      h("p", { class: "sub" }, `What if you bought the top of the Volume spike list every day (only shares tagged Buy or Neutral, Sell tags skipped) and sold each one at its best price within the next ${HOLD} sessions? Pick a portfolio size:`),
+      segBtns,
+      h("p", { class: "sub", style: "margin-top:12px" }, `${label}: each session, Tk 1,00,000 goes in: ${amts} of that day's Volume spike list (turnover vs the previous ${R.spike_days} sessions, biggest first) whose tag is Buy or Neutral, whole shares at that day's close. ` +
+        `Each lot is sold at the highest day's high from session ${R.first_sell} (a share bought can't be sold for 2 sessions) to session ${HOLD}. Commission is not counted. ` +
+        `Days with ${R.first_sell}–${HOLD - 1} sessions so far use the best price so far (open). Shown: ${Charts.fmtDate(T.first)} to ${Charts.fmtDate(T.last)}.`),
+      h("div", { class: "note" }, h("b", null, "Max profit is the best case, in hindsight. "),
+        `Nobody knows the top in advance, so it is the most these shares could have made. "Hold ${HOLD} sessions" is the plain result of selling at the ${HOLD}th session's close. ` +
+        `Days before ${Charts.fmtDate(firstSaved)} use the tag the model gave that day walk-forward (rebuilt, no later data); later days use the tag the site saved.`),
+      h("div", { class: "grid tiles ptiles", style: "margin-top:12px" },
+        tile("Total bought", bdt(T.invested), `${T.days} days · ${T.lots} lots`),
+        tile("Max profit", sbdt(T.profit), `${spct(T.ret, 1)} on money bought · ${T.wins} of ${T.lots} lots in profit · best on session ${num(T.avg_days, 1)} on average`, cls(T.profit)),
+        tile(`Hold ${HOLD} sessions`, sbdt(T.profit10), `${spct(T.ret10, 1)} on money bought · ${T.wins10} of ${T.lots} in profit`, cls(T.profit10)),
+        tile("Finished days", sbdt(T.closed_profit), `${T.closed_days} days, all ${HOLD} sessions done`, cls(T.closed_profit)),
+        tile("Open days (best so far)", sbdt(T.open_profit), `${T.open_days} days`, cls(T.open_profit)),
+        tile("Cash needed", bdt(T.peak_cash), "most money in at once, re-using sale proceeds"),
+        tile("Return on cash needed", spct(T.peak_ret, 1), "max profit ÷ cash needed", cls(T.peak_ret))),
+      h("h2", null, PSETS.map(x => x[1]).join(" vs ")),
+      compare,
+      h("h2", null, "Profit over time"),
+      h("p", { class: "sub" }, `Max profit by each date, each lot counted on the day of its best price. All ${PSETS.length} portfolios, the selected one in bold.`),
+      chart,
+      h("h2", null, `Top 20 volume spikes: the next ${HOLD} sessions`),
+      h("p", { class: "sub" }, `Every day's top 20 of the Volume spike list (all tags), bought at the close: D1–D${HOLD} is the close after each session vs the buy price; ` +
+        `Max is the best high from D${R.first_sell} to D${HOLD} (the first sessions you could sell). ${(V.stats.all || {}).n || 0} shares over ${V.days.length} days (${sd.reconstructed || 0} rebuilt, ${sd.backfilled || 0} backfilled, ${sd.live || 0} live).`),
+      statTbl,
+      h("div", { style: "margin-top:12px" }, tracker),
+      h("h2", null, `${label} month by month`),
+      months,
+      h("h2", null, "Day by day"),
+      h("p", { class: "sub" }, `Newest first. Open a day to see its ${n === 1 ? "lot" : n + " lots"}; click a lot for the share's page. A new day is added once it is ${R.first_sell} sessions old.`),
+      P.days.slice(0, S.vmore ? P.days.length : 40).map((d, i) => dayCard(d, i === 0)),
+      P.days.length > 40 && !S.vmore ? h("button", { class: "chip", type: "button", onclick: () => { S.vmore = true; route(); } }, `Show all ${P.days.length} days`) : null,
+      h("p", { class: "small muted", style: "margin-top:6px" }, "Prices are corrected for bonus shares and dividends. The full lot-by-lot record is in data/volume_portfolio.csv in the repository."));
+    requestAnimationFrame(() => {
+      const c = P.curve;
+      const align = k => {
+        const o = V.sets[k].curve, v = new Array(c.dates.length).fill(null);
+        let last = null;
+        const m = Object.fromEntries((o.dates || []).map((d, i) => [d, o.realized[i]]));
+        c.dates.forEach((d, i) => { if (m[d] != null) last = m[d]; v[i] = last; });
+        return v;
+      };
+      Charts.line(chart, {
+        dates: c.dates, height: 260, label: "Volume portfolio profit", endLabels: true, zero: true,
+        yFormat: v => (Math.abs(v) >= 1000 ? Math.round(v / 1000) + "k" : Math.round(v)),
+        series: PSETS.map(([k, l, cv]) => ({ name: l, values: k === key ? c.realized : align(k), color: css(cv), width: k === key ? 3 : 1.5,
+          dash: k === key ? null : "4 3", fmt: v => sbdt(v) })),
+      });
+    });
+    return out;
+  }
+
   // ---------- Seasonality: each share's yearly habit, and what to buy in the running month
   async function viewSeason() {
     if (!S.season) {
@@ -1859,7 +2034,7 @@
   }
 
   // ---------- routing
-  const TABS = [["top", "Top picks"], ["mine", "My stocks"], ["all", "All shares"], ["sectors", "Sectors"], ["track", "Track record"], ["live", "Live record"], ["portfolio", "Portfolio"], ["season", "Seasonality"], ["how", "How it works"]];
+  const TABS = [["top", "Top picks"], ["mine", "My stocks"], ["all", "All shares"], ["sectors", "Sectors"], ["track", "Track record"], ["live", "Live record"], ["portfolio", "Portfolio"], ["vport", "Volume portfolio"], ["season", "Seasonality"], ["how", "How it works"]];
   async function route() {
     const hash = decodeURIComponent(location.hash.slice(1)) || "top";
     const [view, arg] = hash.split("/");
@@ -1873,6 +2048,7 @@
       else if (view === "track") node = viewTrack();
       else if (view === "live") node = await viewLive();
       else if (view === "portfolio") node = await viewPortfolio(arg);
+      else if (view === "vport") node = await viewVolPort(arg);
       else if (view === "how") node = viewHow();
       else if (view === "season") node = await viewSeason();
       else node = viewTop();
@@ -1902,7 +2078,7 @@
       setTheme(cur === "auto" ? "light" : cur === "light" ? "dark" : "auto"); route();
     });
     const nav = document.querySelector("nav.tabs");
-    TABS.forEach(([v, label]) => nav.appendChild(h("a", { href: "#" + v, "data-v": v, class: v === "portfolio" ? "nav-port" : v === "season" ? "nav-season" : null }, label)));
+    TABS.forEach(([v, label]) => nav.appendChild(h("a", { href: "#" + v, "data-v": v, class: v === "portfolio" ? "nav-port" : v === "vport" ? "nav-vport" : v === "season" ? "nav-season" : null }, label)));
     try {
       const [s, t] = await Promise.all([
         fetch("data/summary.json", { cache: "no-cache" }).then(r => r.json()),

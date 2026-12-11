@@ -367,6 +367,17 @@ td.adv-good { color: var(--buy-ink); } td.adv-bad { color: var(--sell-ink); font
 nav.tabs a.nav-port { color: var(--s1); font-weight: 600; border: 1.5px solid var(--s1); }
 nav.tabs a.nav-port:hover { background: color-mix(in srgb, var(--s1) 12%, transparent); }
 nav.tabs a.nav-port.on { background: var(--s1); color: #fff; }
+nav.tabs a.nav-vport { color: var(--s2); font-weight: 600; border: 1.5px solid var(--s2); }
+nav.tabs a.nav-vport:hover { background: color-mix(in srgb, var(--s2) 12%, transparent); }
+nav.tabs a.nav-vport.on { background: var(--s2); color: #fff; }
+.vp-src { display: inline-block; font-size: 10px; font-weight: 700; padding: 1px 7px; border-radius: 99px; vertical-align: middle; white-space: nowrap;
+  background: var(--surface-2); color: var(--muted); border: 1px solid var(--border); }
+.vp-src.vp-live { background: var(--s3); color: #fff; border-color: var(--s3); }
+.vp-src.vp-backfilled { color: var(--s1); border-color: var(--s1); }
+.vp-tbl td.vp-c.up { background: color-mix(in srgb, var(--s3) calc(var(--a, 0) * 28%), transparent); }
+.vp-tbl td.vp-c.down { background: color-mix(in srgb, #d64545 calc(var(--a, 0) * 28%), transparent); }
+.vp-tbl tr.vp-sell td { opacity: .6; }
+.vp-tbl tfoot td { border-top: 2px solid var(--border); font-weight: 600; }
 .pseg { display: inline-flex; flex-wrap: wrap; gap: 8px; margin: 4px 0 6px; }
 .pseg a { --pc: var(--s1); padding: 9px 20px; border-radius: 99px; font-weight: 700; font-size: 15px; color: var(--pc);
   border: 2px solid var(--pc); background: color-mix(in srgb, var(--pc) 8%, transparent); transition: background .15s, color .15s; }

@@ -90,9 +90,10 @@ def score(sig, m):
         res.loc[np.isnan(base) | np.isnan(tgt) | np.isnan(stp), ["status", "outcome"]] = ["no data", ""]
         out.append(res)
     sc = sig.merge(pd.concat(out), on=["date", "symbol"], how="left")
-    if "rank_old" not in sc:
-        sc["rank_old"] = np.nan
-    keep = ["date", "symbol", "verdict", "rank", "rank_old", "first_day", "phase", "hit", "sell", "price", "take_profit", "stop", "sell_by",
+    for c in ("rank_old", "rank_new"):
+        if c not in sc:
+            sc[c] = np.nan
+    keep = ["date", "symbol", "verdict", "rank", "rank_old", "rank_new", "first_day", "phase", "hit", "sell", "price", "take_profit", "stop", "sell_by",
             "status", "outcome", "exit_date", "days", "result", "net", "now", "to_tp"]
     sc = sc[keep]
     for c in ["hit", "sell", "result", "net", "now", "to_tp"]:
@@ -185,12 +186,15 @@ def top_picks(sc, sector, non_equity, last_date, backfill=None, recon=None):
     - reconstructed: unseen days before the first saved call (walk-forward odds and model, see reconstruct)
     - backfilled: saved days before the new order went live; the old order is what the site showed, the new
       order is that day's saved calls scored by the model as it stood that day (analyze.backfill_picks)
-    - live: both orders saved by the site that day (rank = new order, rank_old = old order)."""
+    - live: both orders saved by the site that day (rank_old = old order; rank_new = new order, or rank on
+      10-11 Dec 2026 when the site showed the new order)."""
     sc = sc.copy()
     live = sc["rank_old"].notna()
     start = str(sc.loc[live, "date"].min()) if live.any() else None
     sc["r_old"] = np.where(live, sc["rank_old"], sc["rank"])
-    sc["r_new"] = np.where(live, sc["rank"], np.nan)
+    # rank_new saved: the site showed the lead order and kept the new order alongside (from 12 Dec 2026);
+    # rank_old saved without rank_new: the site showed the new order (10-11 Dec 2026)
+    sc["r_new"] = np.where(sc["rank_new"].notna(), sc["rank_new"], np.where(live, sc["rank"], np.nan))
     if backfill is not None and len(backfill):
         bf = sc[["date", "symbol"]].merge(backfill.astype({"date": str}), on=["date", "symbol"], how="left")["r_bf"].values
         sc["r_new"] = np.where(live, sc["r_new"], bf)

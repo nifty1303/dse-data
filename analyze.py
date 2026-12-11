@@ -44,6 +44,9 @@ def log(msg, t0=[time.time()]):
     print(f"[{time.time() - t0[0]:6.1f}s] {msg}", flush=True)
 
 
+RETEST_PENALTY = 0.10   # lead points taken off a Buy's ranking when its breakout retest failed
+
+
 def build_table(t, panel_day, goal, flat_avg):
     """Day table (buy = target-first chance, sell = stop-first chance) -> trade value, tag, ranking."""
     t = t.copy()
@@ -66,7 +69,10 @@ def build_table(t, panel_day, goal, flat_avg):
     t["verdict"] = E.race_tag(t["buy"], t["sell"], t["phase"], t["junk"], t["dev2y"].fillna(0),
                               t["drastic"], t["falling"], t["turn_signs"] != "", t["mkt_ok"])
     t["tier"] = t["verdict"].map(E.TIER)
-    t["rank_score"] = t["tier"] + t["lead"] + 1e-6 * t["conf"]
+    # A Buy whose breakout retest failed is ranked lower among Buys (not untagged): on unseen days such
+    # Buys did ~0.8% worse per trade than other Buys of the same day. Display flags: see features.retest.
+    t["retest_failed"] = (p["rt_state"] == -1) & (t["verdict"] == "Buy")
+    t["rank_score"] = t["tier"] + t["lead"] - RETEST_PENALTY * t["retest_failed"] + 1e-6 * t["conf"]
     t["sell_score"] = (2 - t["tier"]) - t["lead"] + 1e-6 * t["conf"]
     t["rank"] = t["rank_score"].rank(ascending=False, method="first").astype(int)
     return t
@@ -103,6 +109,7 @@ def room_check(tables_all, lab, res, universe):
 
 
 FLOW_KEYS = {"strong": ("sm_state", 2), "accum": ("sm_state", 1), "distrib": ("sm_state", -1),
+             "spring": ("spring", 2), "spring_hold": ("spring", 1),
              "retest": ("rt_state", 1), "failed": ("rt_state", -1)}
 
 

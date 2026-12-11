@@ -464,6 +464,21 @@ def smart_text(p, st, vr, tsz):
     return f"No clear smart-money footprint: {side}; {box}; {vol}.{wait}"
 
 
+def spring_info(p, price, dates=None):
+    """Volume breakout after smart-money accumulation (features.spring): 2 today, 1 in the last 5 sessions and holding."""
+    st = 0 if pd.isna(p["spring"]) else int(p["spring"])
+    if not st:
+        return None
+    ld = None if pd.isna(p["brk_last_days"]) else int(p["brk_last_days"])
+    lvl = price * (1 + p["brk_last_dist"]) if not pd.isna(p["brk_last_dist"]) else None
+    date = pd.Timestamp(dates[-1 - ld]).strftime("%d %b %Y").lstrip("0") if dates is not None and ld is not None and ld < len(dates) else None
+    when = "today" if st == 2 else f"on {date} ({ld} session{'s' if ld != 1 else ''} ago)" if date else "in the last 5 sessions"
+    return {"state": st, "level": _r(lvl, 2), "days": ld, "date": date,
+            "text": (f"Breakout after accumulation: smart money was buying in the weeks before, and {when} the price broke out on heavy volume"
+                     + (f" above Tk {lvl:,.2f}" if lvl else "") + (" and is still holding above it." if st == 1 else ".")
+                     + " This is the textbook end of an accumulation phase; on DSE data it has done a little better than the average share on the breakout day, but not reliably.")}
+
+
 def rt_info(p, price, dates=None):
     """Retest of the latest volume-backed breakout (features.retest)."""
     st = 0 if pd.isna(p["rt_state"]) else int(p["rt_state"])
@@ -565,7 +580,10 @@ def build(m, panel, ex, H, market_mood, out_dir, run_kind):
         if smi and smi["state"]:
             rationale.append(smi["text"])
         if rti and rti.get("text"):
-            rationale.append(rti["text"])
+            rationale.append(rti["text"] + (" Because of that it is ranked 10 points lower among Buys." if r.get("retest_failed") else ""))
+        spi = spring_info(pt.loc[sym], price, dates)
+        if spi:
+            rationale.append(spi["text"])
         dv = float(dev2[sym]) if not pd.isna(dev2[sym]) else None
         if dv is not None:
             rationale.append("Price " + dev_text(dv, price / (1 + dv), bool(pt.at[sym, "fair_shift"] == 1)))
@@ -596,7 +614,7 @@ def build(m, panel, ex, H, market_mood, out_dir, run_kind):
                 "rank_prev": int(yday.at[sym, "rank"]) if sym in yday.index else None,
                 "days_top": days_in_top(key, sym), "why": why, "caution": caution,
                 "tag_why": tag_why, "rule_buy": rule_buy, "rule_sell": rule_sell,
-                "tag_since": str(since), "tag_days": n_days, "plan": plan}
+                "tag_since": str(since), "tag_days": n_days, "plan": plan, "retest_down": bool(r.get("retest_failed", False))}
 
     # Sudden volume: a day's turnover against its average over the previous 7 sessions,
     # leaving out days with no trades (e.g. record dates, when the share doesn't trade).
@@ -632,7 +650,7 @@ def build(m, panel, ex, H, market_mood, out_dir, run_kind):
             "val": _r(val_today.get(sym), 2), "val20": _r(val_avg20.get(sym), 2), "vspike": _r(vspike.get(sym), 2),
             "vspike_prev": _r(vspike_prev.get(sym), 2), "vfirst": bool(vfirst.get(sym, False)),
             "vol": _r(m.volume[sym].iloc[-1], 0),
-            "sm": sm_info(p), "rt": rt_info(p, close_raw[sym], dates),
+            "sm": sm_info(p), "rt": rt_info(p, close_raw[sym], dates), "spring": spring_info(p, close_raw[sym], dates),
             "brk": brk_info(p, close_raw[sym], dates), "res": res_info(p, close_raw[sym]), "sup": sup_info(p, close_raw[sym]),
             "spark": [_r(v, 2) for v in m.close[sym].iloc[-40:].values],
             "s": horizon_row("short", sym),

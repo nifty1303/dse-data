@@ -160,11 +160,12 @@
   const rrPlan = r => r.s.verdict !== "Sell" && r.s.plan && r.s.plan.rr != null ? r.s.plan : null;
   // Smart money / retest filter (Top picks and All shares)
   const FLOW_OPTS = [["buying", "Smart money buying"], ["strong", "Smart money buying ★ (strong)"], ["selling", "Smart money selling"],
-    ["retest", "Retest holding"], ["failed", "Retest failed"], ["any", "Any smart-money or retest flag"]];
+    ["retest", "Retest holding"], ["failed", "Retest failed"], ["spring", "Breakout after accumulation"], ["any", "Any smart-money or retest flag"]];
   const flowOk = (r, f) => {
     if (!f) return true;
-    const m = (r.sm && r.sm.state) || 0, t = (r.rt && r.rt.state) || 0;
-    return f === "buying" ? m > 0 : f === "strong" ? m === 2 : f === "selling" ? m < 0 : f === "retest" ? t > 0 : f === "failed" ? t < 0 : m !== 0 || t !== 0;
+    const m = (r.sm && r.sm.state) || 0, t = (r.rt && r.rt.state) || 0, p = (r.spring && r.spring.state) || 0;
+    return f === "buying" ? m > 0 : f === "strong" ? m === 2 : f === "selling" ? m < 0 : f === "retest" ? t > 0 : f === "failed" ? t < 0
+      : f === "spring" ? p > 0 : m !== 0 || t !== 0 || p !== 0;
   };
   const rrOk = (r, f) => { if (!f) return true; const p = rrPlan(r), l = p && p.rr_label; return f === "Fair+" ? l === "Good" || l === "Fair" : l === f; };
   const rrStat = o => o.verdict !== "Sell" && o.plan && o.plan.rr != null ? h("div", { class: "stat", title: "Take-profit distance ÷ stop distance" },
@@ -279,7 +280,7 @@
   }
   // Smart-money footprint (last 20 sessions) and retest of the latest volume breakout (features.smart_money / retest).
   // Display only: they don't change the tag. FLOWCHK says how shares like this did before (analyze.flow_check).
-  const SM_KEY = { 2: "strong", 1: "accum", "-1": "distrib" }, RT_KEY = { 1: "retest", "-1": "failed" };
+  const SM_KEY = { 2: "strong", 1: "accum", "-1": "distrib" }, RT_KEY = { 1: "retest", "-1": "failed" }, SP_KEY = { 2: "spring", 1: "spring_hold" };
   function flowPast(key) {
     const fc = HZ().flow_check;
     const e = fc && fc.every && fc.every[key], a = fc && fc.every && fc.every.all;
@@ -298,20 +299,29 @@
     const t = r.rt;
     if (!t || !t.state) return null;
     return h("span", { class: "flowflag " + (t.state > 0 ? "rt" : "out"), title: t.text + flowPast(RT_KEY[t.state]) },
-      t.state > 0 ? `Retest holding Tk ${num(t.level)}` : `Retest failed Tk ${num(t.level)}`);
+      t.state > 0 ? `Retest holding Tk ${num(t.level)}` : `Retest failed Tk ${num(t.level)}${r.s && r.s.retest_down ? " · ranked lower" : ""}`);
+  }
+  function spFlag(r) {
+    const p = r.spring;
+    if (!p || !p.state) return null;
+    return h("span", { class: "flowflag spring", title: p.text + flowPast(SP_KEY[p.state]) },
+      p.state === 2 ? "Breakout after accumulation · today" : `Breakout after accumulation · ${p.days}d ago`);
   }
   function flowFlags(r) {
-    const a = smFlag(r), b = rtFlag(r);
-    return a || b ? h("span", { class: "flowflags" }, a, b) : null;
+    const a = spFlag(r), b = smFlag(r), c = rtFlag(r);
+    return a || b || c ? h("span", { class: "flowflags" }, a, b, c) : null;
   }
   // One line on the pick card saying what the flags mean for this share
   function flowLine(r) {
-    const m = r.sm, t = r.rt, bits = [];
+    const m = r.sm, t = r.rt, sp = r.spring, bits = [];
+    if (sp && sp.state) bits.push(h("span", null, h("b", { class: "up" }, "Breakout after accumulation"),
+      sp.state === 2 ? `: broke out on heavy volume today${sp.level ? " above Tk " + num(sp.level) : ""} after smart money was buying`
+        : `: broke out ${sp.date ? "on " + sp.date : "recently"} after smart money was buying, still holding above Tk ${num(sp.level)}`));
     if (m && m.state) bits.push(h("span", null, h("b", { class: m.state > 0 ? "up" : "down" }, m.state > 0 ? (m.state === 2 ? "Strong accumulation" : "Accumulation") : "Distribution"),
       ` for ${m.days} session${m.days === 1 ? "" : "s"}: ${pct(Math.abs(m.flow))} net turnover on ${m.flow >= 0 ? "up" : "down"} days, volume ${num(m.volx, 1)}× normal, price in a ${pct(m.box)} box`));
     if (t && t.state) bits.push(h("span", null, h("b", { class: t.state > 0 ? "up" : "down" }, t.state > 0 ? "Retest holding" : "Retest failed"),
       t.state > 0 ? `: back at the Tk ${num(t.level)} breakout level of ${t.date} and holding above it (close ${spct(t.dist, 1)})`
-        : `: closed ${pct(Math.abs(t.dist), 1)} under the Tk ${num(t.level)} breakout level of ${t.date}`));
+        : `: closed ${pct(Math.abs(t.dist), 1)} under the Tk ${num(t.level)} breakout level of ${t.date}` + (r.s && r.s.retest_down ? ", so it is ranked 10 points lower among Buys" : "")));
     if (!bits.length) return null;
     return h("div", { class: "flowline small" }, ...bits.flatMap((b, i) => i ? [" · ", b] : [b]));
   }
@@ -1293,7 +1303,7 @@
   }
   // Smart money and retest, in full (see analysis/features.py: smart_money, retest)
   function flowCard(d) {
-    const m = d.sm, t = d.rt, fc = HZ().flow_check || {}, ev = fc.every || {}, by = fc.buys || {};
+    const m = d.sm, t = d.rt, sp = d.spring, fc = HZ().flow_check || {}, ev = fc.every || {}, by = fc.buys || {};
     const kv = pairs => h("div", { class: "kv" }, pairs.filter(Boolean).flatMap(([k, v]) => [h("div", null, k), h("div", null, v)]));
     const smState = !m ? "Not enough history" : m.state === 2 ? h("b", { class: "up" }, `Strong accumulation, ${m.days} session${m.days === 1 ? "" : "s"} in a row`)
       : m.state === 1 ? h("b", { class: "up" }, `Accumulation, ${m.days} session${m.days === 1 ? "" : "s"} in a row`)
@@ -1303,11 +1313,11 @@
     const row = (k, lbl) => {
       const e = ev[k], b = by[k];
       if (!e || !e.n) return null;
-      return h("tr", { class: (m && SM_KEY[m.state] === k) || (t && RT_KEY[t.state] === k) ? "hl" : "" }, h("td", null, lbl), h("td", { class: "r" }, e.n.toLocaleString()),
+      return h("tr", { class: (m && SM_KEY[m.state] === k) || (t && RT_KEY[t.state] === k) || (sp && SP_KEY[sp.state] === k) ? "hl" : "" }, h("td", null, lbl), h("td", { class: "r" }, e.n.toLocaleString()),
         h("td", { class: "r" }, pct(e.target)), h("td", { class: "r" }, pct(e.stop)), h("td", { class: "r " + (e.vs >= 0 ? "up" : "down") }, spct(e.vs, 1)),
         h("td", { class: "r " + (b && b.n >= 100 ? (b.vs >= 0 ? "up" : "down") : "muted") }, b && b.n >= 100 ? spct(b.vs, 1) : "few"));
     };
-    return h("div", { class: "card" }, h("h3", null, "Smart money & retest"),
+    return h("div", { class: "card", style: "grid-column:1 / -1" }, h("h3", null, "Smart money & retest"),
       kv([
         ["Smart money (last 20 sessions)", smState],
         m ? ["Net turnover on up vs down days", h("span", { class: m.flow >= 0 ? "up" : "down" }, `${spct(m.flow, 0)} of all turnover`)] : null,
@@ -1315,24 +1325,28 @@
         m ? ["Turnover vs 6-month norm", m.volx != null ? `${num(m.volx, 1)}×` : "–"] : null,
         m ? ["Trade size vs usual", m.sizex != null ? `${num(m.sizex, 1)}×` : "–"] : null,
         m ? ["Price box (20 sessions)", `${pct(m.box)} high to low · ${spct(m.move, 1)} overall`] : null,
+        ["Breakout after accumulation", sp ? h("b", { class: "up" }, sp.state === 2 ? "Today" : `${sp.date || sp.days + " sessions ago"}, holding`) : "No"],
         ["Retest", rtState],
         t && t.level ? ["Breakout level", `Tk ${num(t.level)} · ${t.date || t.days + " sessions ago"} · close ${spct(t.dist, 1)} vs it`] : null,
         t && t.peak ? ["Highest close since", `Tk ${num(t.peak)}`] : null,
       ]),
       m && m.text ? h("p", { class: "small", style: "margin:8px 0 0" }, m.text) : null,
-      t && t.text ? h("p", { class: "small", style: "margin:6px 0 0" }, t.text) : null,
+      t && t.text ? h("p", { class: "small", style: "margin:6px 0 0" }, t.text, d.s && d.s.retest_down ? h("b", { class: "down" }, " Ranked 10 points lower among Buys.") : null) : null,
+      sp && sp.text ? h("p", { class: "small", style: "margin:6px 0 0" }, sp.text) : null,
       ev.all ? h("details", { class: "small", style: "margin-top:8px" }, h("summary", null, "How these readings did before"),
         h("div", { class: "tbl-wrap" }, h("table", { class: "tbl small" }, h("thead", null, h("tr", null, h("th", null, "Reading"), h("th", { class: "r" }, "Cases"), h("th", { class: "r" }, "Take-profit first"),
           h("th", { class: "r" }, "Stop first"), h("th", { class: "r" }, "Month vs avg share"), h("th", { class: "r" }, "Buys: vs other Buys"))),
           h("tbody", null, row("all", "Any share"), row("strong", "Strong accumulation"), row("accum", "Accumulation"), row("distrib", "Distribution"),
+            row("spring", "Breakout after accumulation (day)"), row("spring_hold", "… still holding (next 4 days)"),
             row("retest", "Retest holding"), row("failed", "Retest failed")))),
         h("p", { class: "muted" }, "Each case is a share on a day with that reading, traded with that day's plan (its own take-profit and stop, up to 20 sessions). ",
           "\"Month vs avg share\" compares its result with the average share bought the same day, so a good or bad market doesn't flatter it. ",
           "So far none of these readings beat the average share by much: they describe what the money is doing, they are not a buy signal on their own. ",
-          "A failed retest has done worst, so treat it as a warning. They are not used in the tag.")) : null,
+          "A failed retest has done worst, so a Buy with one is ranked 10 points lower among Buys (it keeps its tag). The others are not used in the tag or ranking.")) : null,
       h("div", { class: "small muted", style: "margin-top:6px" },
         "Accumulation: over the last 20 sessions the price stayed in a box under 12% tall (between −5% and +8% overall), turnover ran above its 6-month norm, and at least 20% more turnover came on up days than on down days. Strong: also closes mostly near the day's high and bigger trades than usual. Distribution is the mirror. Each is flagged only after it has held 3 sessions in a row, and only while closes are not mostly near the day's low (buying) or high (selling). ",
-        "Retest: after a volume-backed breakout 3–30 sessions ago the price ran 3%+ above the level it cleared, then today's low came back to within 3% of it and it closed no more than 1% under it. Failed: it closed 3%+ under that level in the last 5 sessions."));
+        "Retest: after a volume-backed breakout 3–30 sessions ago the price ran 3%+ above the level it cleared, then today's low came back to within 3% of it and it closed no more than 1% under it. Failed: it closed 3%+ under that level in the last 5 sessions. ",
+        "Breakout after accumulation: a volume-backed breakout with smart-money accumulation flagged in the 20 sessions before it; it keeps showing for 5 sessions while the price holds above the level."));
   }
   async function viewStock(sym) {
     let d = S.cache[sym];

@@ -119,12 +119,12 @@ def build(m):
     keep = set(out["w3"]["sectors"]) if out["w3"] else set(grid)
     out["map"] = {"weeks": [str(x.date()) for x in mw], "sectors": {k: v for k, v in grid.items() if k in keep}}
     out["alerts"] = alerts(val, up_v, dn_v, sector, wk_of, keep)
-    out["breakouts"] = breakouts(m, syms, sector, val, keep)
     out["headline"] = headline(out)
     return out
 
 
-SURGE_X, SURGE_NET = 1.8, 0.15     # turnover per session vs its own last-8-week average, and net % of turnover
+SURGE_X, SURGE_NET = 2.0, 0.30     # one session: turnover vs the sector's own last-40-session average, and net % of turnover
+SURGE_MAX = 6
 
 
 def alerts(val, up_v, dn_v, sector, wk_of, keep):
@@ -164,10 +164,8 @@ def alerts(val, up_v, dn_v, sector, wk_of, keep):
     out = []
     for s, a in sectors.items():
         np_ = netp.at[w, s]
-        if a["surge_x"] and a["surge_x"] >= SURGE_X and np_ >= SURGE_NET:
-            out.append({"kind": "surge", "sector": s, "x": a["surge_x"], "net_pct": _r(np_, 3), "rank": a["rank"], "prev": a["prev"]})
-        elif a["rank"] <= 5 and a["prev"] - a["rank"] >= 5:
-            out.append({"kind": "jump", "sector": s, "rank": a["rank"], "prev": a["prev"], "net_pct": _r(np_, 3)})
+        if a["rank"] <= 5 and a["prev"] - a["rank"] >= 5:
+            out.append({"kind": "jump", "sector": s, "rank": a["rank"], "prev": a["prev"], "net_pct": _r(netp.at[w, s], 3)})
     for s in top3:
         if s not in ptop3:
             out.append({"kind": "new_top3", "sector": s, "rank": sectors[s]["rank"], "prev": sectors[s]["prev"]})
@@ -180,9 +178,8 @@ def alerts(val, up_v, dn_v, sector, wk_of, keep):
             out.append({"kind": "fading", "sector": s, "rank": a["rank"], "streak1": a["streak1"], "streak3": a["streak3"], "chg": a["net_ps_chg"]})
     order = {"surge": 0, "new_top3": 1, "jump": 2, "fading": 3, "left_top3": 4}
     out.sort(key=lambda e: (order[e["kind"]], e.get("rank", 99)))
-    surges = [e for e in out if e["kind"] == "surge"]
-    out = [e for e in out if e["kind"] != "surge" or e in sorted(surges, key=lambda e: -e["x"])[:4]]
-    return {"week": str(w.date()), "prev_week": str(p.date()), "sessions": int(ns[w]), "top3": top3, "prev_top3": ptop3,
+    out = daily_surges(val, up_v, dn_v, sector, wk_of, keep, rank) + out
+    return {"asof": str(wk_of.index[-1]), "week": str(w.date()), "prev_week": str(p.date()), "sessions": int(ns[w]), "top3": top3, "prev_top3": ptop3,
             "weeks": [str(x.date()) for x in rank.index[-6:]], "sectors": sectors, "items": out}
 
 
@@ -206,49 +203,24 @@ def headline(f):
     return " ".join(parts)
 
 
-BO_DAY, BO_DAY_X = 0.025, 2.0      # one session: sector beats the market by 2.5%+ on 2x+ its usual turnover
-BO_2DAY, BO_2DAY_X = 0.04, 1.5     # or two sessions: 4%+ ahead on 1.5x+ turnover
-BO_RECENT = 5                      # sessions an alert stays listed
-LEADERS = 5
 
-
-def breakouts(m, syms, sector, val, keep):
-    """Daily sector breakout: a sector's shares jump together on heavy turnover. Checked after every close, so a
-    surge on Sunday shows on Sunday evening. Backtest (Dec 2024 - Nov 2026, buying at the next close, vs the average
-    share): the sector gained +0.9% to +2.1% more over 2-4 weeks on average, but ~60% of breakouts faded and the
-    typical share lagged; the shares already up most (leaders) gained +2.8% to +5.3% over 4 weeks."""
-    c = m.close[syms]
-    ret = c.pct_change(fill_method=None).clip(-0.5, 0.5)
-    live = val.rolling(20).mean() > 0.3
-    lr = ret.where(live.shift(1, fill_value=False))
-    rel = lr.T.groupby(sector).mean().T.sub(lr.mean(axis=1), axis=0)
-    V = val.T.groupby(sector).sum().T
+def daily_surges(val, up_v, dn_v, sector, wk_of, keep, rank):
+    """Sudden surge, checked after every session of the current week: a sector's turnover that day is SURGE_X+ its
+    own average of the previous 40 sessions with SURGE_NET+ of it on up-closing shares. Newest first, one per sector.
+    Backtest (Dec 2024 - Nov 2026): the sector beat the market by ~1.5% on the surge day itself, ~0 afterwards."""
+    cols = [c for c in sorted(set(sector)) if c in keep]
+    V = val.T.groupby(sector).sum().T[cols]
+    net = (up_v.T.groupby(sector).sum().T - dn_v.T.groupby(sector).sum().T)[cols]
     avg = V.rolling(40, min_periods=30).mean().shift(1)
-    x1, x2 = V / avg, V.rolling(2).sum() / (2 * avg.shift(1))
-    r2 = rel.rolling(2).sum()
-    nlive = live.T.groupby(sector).sum().T
-    fire = ((rel >= BO_DAY) & (x1 >= BO_DAY_X)) | ((r2 >= BO_2DAY) & (x2 >= BO_2DAY_X))
-    fire = fire & (nlive >= 3)
-    fire = fire[[k for k in fire.columns if k in keep]]
-    dates, n = m.dates, len(m.dates)
-    items = []
-    for i in range(n - BO_RECENT, n):
-        for s in fire.columns[fire.iloc[i].values]:
-            if any(e["sector"] == s for e in items):
-                continue                                   # keep the first day of a run
-            members = [k for k in sector.index[sector == s] if live.iloc[i][k]]
-            r5 = (c.iloc[i][members] / c.iloc[max(i - 5, 0)][members] - 1).dropna().sort_values(ascending=False)
-            since = (c.iloc[-1][members] / c.iloc[i][members] - 1)
-            mk = (c.iloc[-1] / c.iloc[i] - 1).where(live.iloc[i]).mean()
-            items.append({
-                "sector": s, "date": str(dates[i]), "ago": n - 1 - i,
-                "rel_day": _r(rel.iloc[i][s], 4), "rel_2day": _r(r2.iloc[i][s], 4),
-                "x": _r(x1.iloc[i][s], 2), "x2": _r(x2.iloc[i][s], 2),
-                "up": int((ret.iloc[i][members] > 0).sum()), "n": len(members),
-                "since": _r(since.mean() - mk, 4) if i < n - 1 else None,
-                "leaders": [{"sym": k, "r5": _r(v, 4), "day": _r(ret.iloc[i][k], 4), "since": _r(since[k], 4) if i < n - 1 else None,
-                             "to": _r(val.iloc[i][k], 2)} for k, v in (r5[r5 > 0].head(LEADERS) if (r5 > 0).any() else r5.head(2)).items()],
-            })
-    items.sort(key=lambda e: (e["ago"], -(e["rel_day"] or 0)))
-    return {"asof": str(dates[-1]), "items": items,
-            "rule": {"day": BO_DAY, "day_x": BO_DAY_X, "two_day": BO_2DAY, "two_day_x": BO_2DAY_X, "recent": BO_RECENT}}
+    x, npct = V / avg, net / V.where(V > 0)
+    days = wk_of.index[wk_of == wk_of.iloc[-1]]
+    out, seen = [], set()
+    for d in reversed(days):
+        for s in x.columns:
+            if s in seen or not (x.at[d, s] >= SURGE_X and npct.at[d, s] >= SURGE_NET):
+                continue
+            seen.add(s)
+            out.append({"kind": "surge", "sector": s, "date": str(d), "x": _r(x.at[d, s], 2), "net_pct": _r(npct.at[d, s], 3),
+                        "net": _r(net.at[d, s], 1), "rank": int(rank.iloc[-1][s]) if s in rank.columns else None})
+    out.sort(key=lambda e: (e["date"], e["x"] or 0), reverse=True)
+    return out[:SURGE_MAX]

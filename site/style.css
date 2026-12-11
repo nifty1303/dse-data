@@ -464,3 +464,9 @@ nav.tabs a.nav-season.on { background: var(--season); color: #fff; }
 .sk { font-size: 11px; font-weight: 700; padding: 1px 7px; border-radius: 99px; white-space: nowrap; background: var(--study-wash); color: var(--study); }
 .sk-double { background: #c026d3; color: #fff; }
 @media (max-width: 640px) { .ss2-big { grid-template-columns: 1fr 1fr; } }
+
+/* "Must break Tk X": take-profit sits beyond a resistance zone (app.js breakFlag) */
+.breakflag { display: inline-flex; align-items: center; gap: 4px; font-weight: 700; font-size: 12px; padding: 3px 10px; border-radius: 99px; white-space: nowrap;
+  background: var(--warn-bg); color: var(--warn-ink); border: 1px solid currentColor; }
+.breakflag::before { content: "⤒"; font-size: 12px; }
+.breakflag.tight { background: var(--warn-ink); color: var(--warn-bg); border-color: var(--warn-ink); }

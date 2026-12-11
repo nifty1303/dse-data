@@ -62,6 +62,7 @@ def build_table(t, panel_day, goal, flat_avg):
     t["ret5"], t["rsi"], t["lc_hits20"] = p["ret5"], p["rsi"], p["lc_hits20"]
     t["ret20"], t["mkt_ret20"], t["breadth"] = p["ret20"], p["mkt_ret20"], p["breadth"]
     t["mkt_ok"] = E.market_ok(p["breadth"], p["ret20"], p["mkt_ret20"]).fillna(True)
+    t["room"] = E.room(p["res_dist"], p["sup_dist"], t["stop_dist"], t["target_dist"])
     t["verdict"] = E.race_tag(t["buy"], t["sell"], t["phase"], t["junk"], t["dev2y"].fillna(0),
                               t["drastic"], t["falling"], t["turn_signs"] != "", t["mkt_ok"])
     t["tier"] = t["verdict"].map(E.TIER)
@@ -87,6 +88,18 @@ def tag_check(tables_all, lab, res, universe):
                      "neither": float((x["lab"] == 0).mean()), "gross": float(x["res"].mean()),
                      "net": float(x["res"].mean() - E.COST)})
     return rows
+
+
+def room_check(tables_all, lab, res, universe):
+    """How Buys did on unseen days by the room under resistance (see expected.room): clear, capped, tight."""
+    d = pd.concat([t.loc[t["verdict"] == "Buy", ["room", "target_dist", "stop_dist"]].assign(date=k) for k, t in tables_all.items()])
+    d = d.set_index("date", append=True).swaplevel()
+    d.index.names = ["date", "symbol"]
+    d["lab"], d["res"] = lab.reindex(d.index), res.reindex(d.index)
+    d = d.dropna()
+    d = d[d.index.get_level_values("symbol").isin(universe)]
+    return {k: {"n": int(len(x)), "target": float((x["lab"] == 1).mean()), "stop": float((x["lab"] == -1).mean()),
+                "gross": float(x["res"].mean())} for k, x in d.groupby("room")}
 
 
 def edge_deciles(tables_all, lab, res, universe):
@@ -152,6 +165,9 @@ def main():
     wk, calib, summary = backtest.run(m, ex, key, days, goal, {d: tables_all[d] for d in rebal}, "lead", *BUCKETS, result=res_w, label=lab_w)
     tcheck = tag_check(tables_all, lab, res, shares)
     deciles = edge_deciles(tables_all, lab, res, shares)
+    rcheck = room_check(tables_all, lab, res, shares)
+    for k, r in rcheck.items():
+        log(f"  Buy, resistance {k:6s} n={r['n']}: target first {r['target']:.0%}, stop first {r['stop']:.0%}, avg trade {r['gross']:+.2%}")
     for r in deciles:
         log(f"  group {r['group']:2d}: lead {r['edge']:+.2f}, target {r['target']:.0%}, stop {r['stop']:.0%}, net {r['net']:+.2%}")
     log(f"top20 race trades {summary['top20_total']:+.1%} vs market {summary['market_total']:+.1%}, "
@@ -180,7 +196,7 @@ def main():
     today = m.dates[-1]
     extra = {
         "goal": goal, "buy_lead": E.BUY_LEAD, "junk_lead": E.JUNK_LEAD, "sell_dev": E.SELL_DEV, "no_buy_phases": list(E.NO_BUY_PHASES), "cost": E.COST, "base_target": base_t, "base_stop": base_s,
-        "flat_avg": flat_avg, "verdict_check": tcheck, "deciles": deciles,
+        "flat_avg": flat_avg, "verdict_check": tcheck, "deciles": deciles, "room_check": rcheck,
         "sell_by": (pd.Timestamp(today) + pd.Timedelta(days=1) + pd.DateOffset(months=1)).strftime("%Y-%m-%d"),   # bought next session
         "phase_text": E.PHASE_TEXT,
         "base": cal_live["base"], "month_raw": cal_live["month_raw"], "weekday_raw": cal_live["weekday_raw"],

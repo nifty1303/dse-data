@@ -662,10 +662,32 @@
     ["paidup_cr", "Paid-up", r => r.paidup ? `${cr(r.paidup_cr)} · ${r.paidup}` : "–", r => r.paidup_cr, "r"],
     ["float_cr", "Free float", r => r.float_pct != null ? `${num(r.float_pct, 0)}% · ${cr(r.float_cr)}` : "–", r => r.float_cr, "r"],
   ];
+  // Buy / Sell rank of a share: its place among all shares with that tag, best first, in the same score order as
+  // the Top picks list (score for Buy, sscore for Sell), plus its place in today's Top 20 list when it is on it.
+  function sideRank(r) {
+    const v = r.s.verdict, side = v === "Buy" ? "buy" : v === "Sell" ? "sell" : null;
+    if (!side || NON_SHARE.has(r.sector)) return null;
+    const c = S.rankCache && S.rankCache.of === S.summary ? S.rankCache : (S.rankCache = { of: S.summary });
+    if (!c[side]) {
+      const by = side === "sell" ? "sscore" : "score";
+      const all = S.summary.stocks.filter(x => x.s.verdict === v && !NON_SHARE.has(x.sector)).sort((a, b) => b.s[by] - a.s[by]);
+      c[side] = { all: new Map(all.map((x, i) => [x.sym, i + 1])), n: all.length,
+        top: new Map(pickList(side, "", "", "", "").map((x, i) => [x.sym, i + 1])) };
+    }
+    const k = c[side], pos = k.all.get(r.sym);
+    return pos ? { side, v, pos, n: k.n, top: k.top.get(r.sym) } : null;
+  }
+  function rankChip(r) {
+    const k = sideRank(r);
+    if (!k) return null;
+    return h("span", { class: "rankchip rc-" + k.side,
+      title: `${k.v} rank ${k.pos} of the ${k.n} shares tagged ${k.v} today, best first` + (k.top ? `; #${k.top} on the Top ${k.side === "sell" ? "sell" : "buy"} list (at most 4 per sector)` : "; not in the Top 20 list") },
+      `${k.v} #${k.pos}`, h("small", null, ` of ${k.n}`), k.top ? h("small", null, ` · Top list #${k.top}`) : null);
+  }
   function quickCard(r) {
     const o = r.s;
     return h("div", { class: "qcard", onclick: () => go(r.sym) },
-      h("div", { class: "head" }, h("div", null, h("b", { style: "font-size:16px" }, r.sym), " ", badge(o.verdict), " ", breakFlag(r), " ",
+      h("div", { class: "head" }, h("div", null, h("b", { style: "font-size:16px" }, r.sym), " ", badge(o.verdict), " ", rankChip(r), " ", breakFlag(r), " ",
         h("span", { class: "muted small" }, `${r.sector} · Cat ${r.cat}`)),
         h("div", { class: "num", style: "display:flex;align-items:center;gap:8px" }, h("b", null, num(r.close)), h("span", { class: "small " + (r.chg >= 0 ? "up" : "down") }, spct(r.chg)), starBtn(r.sym))),
       h("div", { class: "qgrid" },

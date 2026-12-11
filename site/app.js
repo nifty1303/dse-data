@@ -479,7 +479,7 @@
     const TITLE = { surge: "Sudden surge", new_top3: "New in top 3", jump: "Big jump", fading: "Leader fading", left_top3: "Dropped out of top 3" };
     const day = d => d === al.asof ? "Latest" : Charts.fmtDate(d).replace(/ \d\d$/, "");
     const text = e => e.kind === "surge" ? [h("span", { class: "sf-day" + (e.date === al.asof ? " now" : "") }, day(e.date)), " ", nm(e.sector),
-        `: turnover ${num(e.x, 1)}× its usual day, ${pct(e.net_pct)} net in (${smn(e.net)}) · week rank #${e.rank}`]
+        ` · ${num(e.x, 1)}× turnover · ${pct(e.net_pct)} net in (${smn(e.net)})`]
       : e.kind === "new_top3" ? [nm(e.sector), ` · ${mv(e)} (last week)`]
       : e.kind === "jump" ? [nm(e.sector), ` · ${mv(e)}, ${pct(e.net_pct)} net in`]
       : e.kind === "fading" ? [nm(e.sector), e.streak1 >= 2 ? `: #1 for ${e.streak1} weeks` : `: in the top 3 for ${e.streak3} weeks`,
@@ -491,7 +491,9 @@
       Object.entries(groups).map(([k, list]) => h("div", { class: "sf-alert a-" + k },
         h("span", { class: "ai", "aria-hidden": "true" }, ICON[k]),
         h("div", null, h("div", { class: "at" }, TITLE[k] + (list.length > 1 ? ` · ${list.length}` : "")),
-          h("div", { class: "ab" }, list.map((e, i) => [i ? h("br") : null, ...text(e)]).flat())))),
+          h("div", { class: "ab" }, (k === "surge" && !S.fsurgeAll ? list.slice(0, 3) : list).map((e, i) => [i ? h("br") : null, ...text(e)]).flat(),
+            k === "surge" && list.length > 3 ? h("div", null, h("button", { type: "button", class: "chip", style: "margin-top:6px",
+              onclick: () => { S.fsurgeAll = !S.fsurgeAll; redraw(); } }, S.fsurgeAll ? "Show fewer ▴" : `See ${list.length - 3} more ▾`)) : null)))),
       h("div", { class: "sf-alert-note small muted" }, `Sudden surge is checked after every trading day: a sector's turnover that day at 2×+ its usual (last 40 sessions) with 30%+ net money in; this week's surges, newest first. ` +
         `The other cards compare the week of ${Charts.fmtDate(al.week)} (${al.sessions} session${al.sessions === 1 ? "" : "s"} so far) with last week, ranked by net money per session. ` +
         "In the backtest, surges came with a rise on the day itself (about +1.5% vs the market) but no reliable gain after; see How this is measured."));

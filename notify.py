@@ -1,4 +1,4 @@
-"""Daily DSE brief by email (HTML) and/or WhatsApp (text): sector update, top 3 sectors, top 10 Buys, top 10 volume.
+"""Daily DSE brief by email (HTML newsletter) and/or WhatsApp (text): top 5 Buys, top 3 sectors, emerging sector of the day.
 
     python notify.py                      # reads site/data/summary.json (right after analyze.py)
     python notify.py --url <site url>     # reads the published site's data (evening message)
@@ -25,14 +25,10 @@ from datetime import datetime, timedelta, timezone
 from email.message import EmailMessage
 
 NON_SHARE = {"Corporate Bond", "Debenture"}            # as on the site's Top picks
-NOT_IN_VOLUME = NON_SHARE | {"Mutual Funds"}
-N_BUY, N_VOL, N_SEC = 10, 10, 3
-VOL_MIN_TK = 1.0                                       # Tk mn traded today, so a spike on a tiny trade doesn't count
+N_BUY, N_SEC = 5, 3
 
-GREEN, RED, AMBER, INK, MUTED, LINE, BG = "#0f9d58", "#d93b3b", "#b26a00", "#1f1f1d", "#77756f", "#e7e5df", "#f6f5f1"
+GREEN, RED, AMBER, INK, MUTED, LINE, BG = "#0f9d58", "#d93b3b", "#b26a00", "#1f1f1d", "#77756f", "#ecebe6", "#f4f3ef"
 MOOD_COL = {"Hostile": RED, "Weak": RED, "Soft": AMBER, "Neutral": "#6b6a64", "Firm": GREEN, "Strong": GREEN, "Hot": AMBER}
-ALERT = {"surge": ("⚡", "Sudden surge"), "new_top3": ("🆕", "New in top 3"), "jump": ("🚀", "Big jump"),
-         "fading": ("📉", "Leader fading"), "left_top3": ("↘", "Dropped out of top 3")}
 
 
 # ------------------------------------------------------------------ data
@@ -50,18 +46,37 @@ def top_buys(d, n=N_BUY):
     return sorted(b, key=lambda r: -r["s"]["score"])[:n]
 
 
-def top_volume(d, n=N_VOL):
-    """Biggest volume spikes today: turnover against the previous 7 sessions (the site's Volume spike list)."""
-    v = [r for r in d["stocks"] if r["sector"] not in NOT_IN_VOLUME and r.get("vspike") and (r.get("val") or 0) >= VOL_MIN_TK]
-    return sorted(v, key=lambda r: -r["vspike"])[:n]
-
-
 def top_sectors(d, n=N_SEC):
+    """This week's leaders by net money (turnover on up days minus down days), as on the site."""
     f = d["flow"]
     secs = f["week"]["sectors"]
-    al = f["alerts"]["sectors"]
     names = f["alerts"].get("top3") or sorted(secs, key=lambda s: -secs[s]["net"])[:n]
-    return [(s, secs[s], al.get(s, {})) for s in names[:n]]
+    return [(s, secs[s], f["alerts"]["sectors"].get(s, {})) for s in names[:n]]
+
+
+def emerging(d):
+    """The sector breaking out that isn't already a leader: today's biggest turnover surge with money coming in,
+    else the biggest jump in the weekly ranking, else a sector new in the top 3. None if nothing stands out."""
+    al = d["flow"]["alerts"]
+    top = set(al.get("top3", []))
+    items = al.get("items", [])
+    pick = sorted([x for x in items if x["kind"] == "surge" and x.get("date") == al["asof"] and x["sector"] not in top and x.get("net", 0) > 0],
+                  key=lambda x: -x["x"])
+    pick = pick or sorted([x for x in items if x["kind"] == "jump" and x["sector"] not in top], key=lambda x: x["rank"] - x["prev"])
+    pick = pick or [x for x in items if x["kind"] == "new_top3"]
+    if not pick:
+        return None
+    x = pick[0]
+    v = d["flow"]["week"]["sectors"].get(x["sector"], {})
+    rk = al["sectors"].get(x["sector"], {})
+    if x["kind"] == "surge":
+        why = f"{x['x']:.1f}× its usual turnover today, {x['net_pct']:.0%} of it net buying ({smn(x['net'])})"
+    elif x["kind"] == "jump":
+        why = f"jumped from #{x['prev']} to #{x['rank']} by net money this week ({x['net_pct']:.0%} net buying)"
+    else:
+        why = f"new in the top 3 by net money (#{x['prev']} → #{x['rank']})"
+    return {"sector": x["sector"], "kind": x["kind"], "why": why, "rank": rk.get("rank"), "prev": rk.get("prev"),
+            "ret": v.get("ret"), "up": v.get("up"), "down": v.get("down"), "top_in": v.get("top_in", [])[:3]}
 
 
 # ------------------------------------------------------------------ formatting
@@ -89,94 +104,55 @@ def date_txt(s, fmt="%a %d %b %Y"):
 
 
 def run_txt(d):
-    return "preliminary · about 3 PM" if d.get("run") == "prelim" else "final"
+    return "Preliminary · 3 PM" if d.get("run") == "prelim" else "Final"
 
 
-def flags(r):
-    o, out = r["s"], []
+def flag(r):
+    """The one thing to know before buying, if any."""
+    o = r["s"]
     if r.get("entry") and r["entry"].get("lab") == "chasing":
-        out.append(("⚠ Chasing", AMBER))
+        return "⚠ Jumped today: ranked lower", AMBER
     if o.get("room") in ("tight", "capped") and r.get("res"):
-        out.append((f"Must break {tk(r['res'].get('lo'))}", AMBER))
-    pats = r.get("pat") or []
-    if pats:
-        bull = sum(x["sig"] == "bull" for x in pats); bear = sum(x["sig"] == "bear" for x in pats)
-        out.append(("Patterns ▲" if bull > bear else "Patterns ▼" if bear > bull else "Patterns mixed",
-                    GREEN if bull > bear else RED if bear > bull else MUTED))
-    return out
-
-
-def alert_txt(e):
-    k = e["kind"]
-    if k == "surge":
-        return f"{e['x']:.1f}× its usual turnover, {e['net_pct']:.0%} net in ({smn(e['net'])})" + ("" if e.get("date") is None else f" · {date_txt(e['date'], '%d %b')}")
-    if k == "new_top3":
-        return f"#{e['prev']} → #{e['rank']} vs last week"
-    if k == "jump":
-        return f"#{e['prev']} → #{e['rank']}, {e['net_pct']:.0%} net in"
-    if k == "fading":
-        return (f"#1 for {e['streak1']} weeks" if e.get("streak1", 0) >= 2 else f"top 3 for {e.get('streak3', 0)} weeks") + \
-               f", net money per session down {abs(e['chg']):.0%} · now #{e['rank']}"
-    return f"#{e['prev']} → #{e['rank']}"
+        return f"Must break {tk(r['res'].get('lo'))} first", AMBER
+    return None
 
 
 # ------------------------------------------------------------------ text (WhatsApp / plain email part)
 def text(d, site):
-    f, mood, mk = d["flow"], d.get("mood") or {}, d["flow"]["week"]["market"]
-    L = [f"📊 DSE daily brief · {date_txt(d['asof'])} · {run_txt(d)}",
-         f"Market mood: {mood.get('label', '–')} {mood.get('score', '–')}/100 ({mood.get('trend', '')}) · {mk['up']} up / {mk['down']} down this week"]
-    if mood.get("warning"):
-        L.append("⚠ " + mood["warning"])
-    L += ["", "🔄 SECTOR UPDATE", f["headline"]]
-    for e in f["alerts"].get("items", []):
-        ic, title = ALERT.get(e["kind"], ("•", e["kind"]))
-        L.append(f"{ic} {title}: {e['sector']} · {alert_txt(e)}")
-    L += ["", f"🏆 TOP {N_SEC} SECTORS (money in this week)"]
-    for i, (s, v, a) in enumerate(top_sectors(d), 1):
-        ins = ", ".join(x["sym"] for x in v.get("top_in", [])[:3])
-        L.append(f"{i}. {s} · {smn(v['net'])} net ({v['net_pct']:.0%} of turnover) · avg share {pct(v.get('ret'))} · via {ins}")
-    L += ["", f"✅ TOP {N_BUY} BUYS"]
+    mood = d.get("mood") or {}
+    L = [f"📊 DSE Brief · {date_txt(d['asof'], '%a %d %b')} · {run_txt(d)}",
+         f"Market: {mood.get('label', '–')} ({mood.get('score', '–')}/100, {mood.get('trend', '')})", "", f"✅ TOP {N_BUY} BUYS"]
     for i, r in enumerate(top_buys(d), 1):
         o, p = r["s"], r["s"].get("plan") or {}
-        fl = " · ".join(t for t, _ in flags(r))
-        L.append(f"{i}. {r['sym']} {tk(r['close'])} ({pct(r.get('chg'))}) · TP {tk(p.get('take_profit'))} ({pct(o.get('target_dist'))}) "
-                 f"{o['hit'] * 100:.0f}% · stop {tk(p.get('stop'))}" + (f" · {fl}" if fl else ""))
-    L += ["", f"🔥 TOP {N_VOL} VOLUME SPIKES (turnover vs last 7 sessions)"]
-    for i, r in enumerate(top_volume(d), 1):
-        L.append(f"{i}. {r['sym']} {r['vspike']:.1f}× · {mn(r['val'])} · {pct(r.get('chg'))} · {r['s']['verdict']}" + (" · 1st day" if r.get("vfirst") else ""))
-    L += ["", f"More: {site}" if site else "", "Model estimates, not advice."]
+        fl = flag(r)
+        L.append(f"{i}. {r['sym']} {tk(r['close'])} → TP {tk(p.get('take_profit'))} ({pct(o.get('target_dist'))}), "
+                 f"stop {tk(p.get('stop'))} · {o['hit'] * 100:.0f}% chance" + (f" · {fl[0]}" if fl else ""))
+    L += ["", f"🏆 TOP {N_SEC} SECTORS THIS WEEK"]
+    for i, (s, v, a) in enumerate(top_sectors(d), 1):
+        L.append(f"{i}. {s} {smn(v['net'])} net · avg {pct(v.get('ret'))}")
+    em = emerging(d)
+    L += ["", "🚀 EMERGING SECTOR", f"{em['sector']}: {em['why']}" if em else "Nothing broke out today."]
+    if em and em["top_in"]:
+        L.append("Money went into " + ", ".join(x["sym"] for x in em["top_in"]))
+    L += ["", f"Details: {site}" if site else "", "Model estimates, not advice."]
     return "\n".join(L)
 
 
-# ------------------------------------------------------------------ HTML email (tables + inline styles: Gmail / Outlook / phones)
+# ------------------------------------------------------------------ HTML newsletter (tables + inline styles: Gmail / Outlook / phones)
 def e(x):
     return html.escape(str(x))
 
 
 def pill(t, col, solid=False):
     st = f"background:{col};color:#fff;" if solid else f"color:{col};border:1px solid {col};"
-    return f'<span style="{st}display:inline-block;padding:1px 8px;border-radius:10px;font-size:11px;font-weight:700;white-space:nowrap;margin:1px 2px 1px 0">{e(t)}</span>'
+    return f'<span style="{st}display:inline-block;padding:1px 8px;border-radius:10px;font-size:11px;font-weight:700;white-space:nowrap">{e(t)}</span>'
 
 
-def bar(frac, col, w=90):
+def bar(frac, col, w=80):
     frac = max(0.0, min(1.0, frac or 0))
-    return (f'<table role="presentation" cellpadding="0" cellspacing="0" style="width:{w}px;border-collapse:collapse"><tr>'
-            f'<td style="width:{round(frac * w)}px;height:6px;background:{col};border-radius:3px"></td>'
-            f'<td style="height:6px;background:{LINE}"></td></tr></table>')
-
-
-def section(icon, title, sub, body):
-    return (f'<tr><td style="padding:22px 24px 6px"><div style="font-size:17px;font-weight:800;color:{INK}">{icon} {e(title)}</div>'
-            + (f'<div style="font-size:12px;color:{MUTED};margin-top:2px">{e(sub)}</div>' if sub else "")
-            + f'</td></tr><tr><td style="padding:6px 24px 4px">{body}</td></tr>')
-
-
-def th(t, right=False):
-    return f'<th style="text-align:{"right" if right else "left"};font-size:10.5px;text-transform:uppercase;letter-spacing:.4px;color:{MUTED};font-weight:700;padding:6px 6px;border-bottom:1px solid {LINE}">{e(t)}</th>'
-
-
-def td(t, right=False, extra=""):
-    return f'<td style="text-align:{"right" if right else "left"};padding:8px 6px;border-bottom:1px solid {LINE};font-size:13px;vertical-align:top;{extra}">{t}</td>'
+    return (f'<table role="presentation" cellpadding="0" cellspacing="0" style="width:{w}px;border-collapse:collapse;margin-top:4px"><tr>'
+            f'<td style="width:{max(1, round(frac * w))}px;height:5px;background:{col};border-radius:3px"></td>'
+            f'<td style="height:5px;background:{LINE}"></td></tr></table>')
 
 
 def nw(t):
@@ -187,100 +163,90 @@ def nw(t):
 def updown(x, d=1):
     if x is None:
         return "–"
-    return f'<span style="color:{GREEN if x >= 0 else RED};font-weight:600">{pct(x, d)}</span>'
+    return f'<span style="color:{GREEN if x >= 0 else RED};font-weight:600;white-space:nowrap">{pct(x, d)}</span>'
+
+
+def heading(icon, title):
+    return (f'<tr><td style="padding:22px 22px 8px"><div style="font-size:11.5px;font-weight:800;letter-spacing:1px;'
+            f'text-transform:uppercase;color:{MUTED}">{icon}&nbsp; {e(title)}</div></td></tr>')
 
 
 def html_mail(d, site):
-    f, mood, mk = d["flow"], d.get("mood") or {}, d["flow"]["week"]["market"]
+    mood = d.get("mood") or {}
     mcol = MOOD_COL.get(mood.get("label"), MUTED)
-    head = (f'<tr><td style="background:{INK};padding:20px 24px;color:#fff">'
-            f'<div style="font-size:12px;letter-spacing:.6px;text-transform:uppercase;opacity:.75">DSE daily brief · {e(run_txt(d))}</div>'
-            f'<div style="font-size:22px;font-weight:800;margin-top:4px">{e(date_txt(d["asof"]))}</div>'
-            f'<div style="margin-top:10px">{pill("Market mood: " + str(mood.get("label", "–")) + " " + str(mood.get("score", "–")) + "/100", mcol, True)}'
-            f'<span style="font-size:12px;opacity:.85"> {e(mood.get("trend", ""))} · this week {mk["up"]} up / {mk["down"]} down · turnover {e(mn(mk["daily_to"][-1]))} today</span></div>'
-            + (f'<div style="margin-top:10px;font-size:12.5px;background:#3a2a08;color:#ffd27a;padding:8px 10px;border-radius:6px">⚠ {e(mood["warning"])}</div>' if mood.get("warning") else "")
+    head = (f'<tr><td style="padding:22px 22px 18px;border-bottom:1px solid {LINE}">'
+            f'<table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr>'
+            f'<td><div style="font-size:21px;font-weight:900;letter-spacing:-.3px">DSE <span style="color:{GREEN}">Brief</span></div>'
+            f'<div style="font-size:12.5px;color:{MUTED};margin-top:2px">{e(date_txt(d["asof"]))} · {e(run_txt(d))}</div></td>'
+            f'<td style="text-align:right;vertical-align:top">{pill(str(mood.get("label", "–")) + " market", mcol, True)}'
+            f'<div style="font-size:11px;color:{MUTED};margin-top:4px">{mood.get("score", "–")}/100 · {e(mood.get("trend", ""))}</div></td></tr></table>'
+            + (f'<div style="margin-top:12px;font-size:12px;color:{RED}">⚠ {e(mood["warning"])}</div>' if mood.get("warning") else "")
             + '</td></tr>')
 
-    # 1. sector update
-    items = f["alerts"].get("items", [])
-    rows = "".join(
-        f'<tr><td style="padding:7px 8px 7px 0;font-size:18px;vertical-align:top;width:26px">{ALERT.get(a["kind"], ("•", ""))[0]}</td>'
-        f'<td style="padding:7px 0;border-bottom:1px solid {LINE};font-size:13px"><b>{e(a["sector"])}</b> '
-        f'<span style="color:{MUTED};font-size:11px;text-transform:uppercase;letter-spacing:.3px">{e(ALERT.get(a["kind"], ("", a["kind"]))[1])}</span><br>'
-        f'<span style="color:#45443f">{e(alert_txt(a))}</span></td></tr>' for a in items)
-    sec1 = (f'<div style="font-size:13.5px;line-height:1.5;color:#33322e;background:{BG};padding:10px 12px;border-radius:8px">{e(f["headline"])}</div>'
-            + (f'<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin-top:8px;border-collapse:collapse">{rows}</table>' if rows
-               else f'<div style="font-size:12px;color:{MUTED};margin-top:6px">No surge or rank change in the top 3 this week.</div>'))
-
-    # 2. top 3 sectors
-    cards = ""
-    medal = ["🥇", "🥈", "🥉"]
-    for i, (s, v, a) in enumerate(top_sectors(d)):
-        ins = " · ".join(f'<b>{e(x["sym"])}</b> {updown(x.get("ret"))}' for x in v.get("top_in", [])[:3])
-        trail = " → ".join(f"#{x}" for x in (a.get("trail") or [])[-4:])
-        cards += (f'<tr><td style="padding:10px 12px;border:1px solid {LINE};border-left:4px solid {GREEN};border-radius:8px;background:#fff">'
-                  f'<table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr>'
-                  f'<td style="font-size:15px;font-weight:800;color:{INK}">{medal[i] if i < 3 else ""} {e(s)} {pill(v.get("label", ""), GREEN)}</td>'
-                  f'<td style="text-align:right;font-size:15px;font-weight:800;color:{GREEN}">{e(smn(v["net"]))}</td></tr>'
-                  f'<tr><td style="font-size:12px;color:{MUTED};padding-top:3px">{v["net_pct"]:.0%} of its turnover was net buying · {v["up"]} shares up / {v["down"]} down · avg share {updown(v.get("ret"))}'
-                  + (f' · weekly rank {e(trail)}' if trail else "")
-                  + f'</td><td style="text-align:right;padding-top:3px">{bar(v["net_pct"], GREEN)}</td></tr>'
-                  f'<tr><td colspan="2" style="font-size:12.5px;padding-top:6px">Money came in through: {ins}</td></tr></table></td></tr>'
-                  f'<tr><td style="height:8px"></td></tr>')
-    sec2 = f'<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="border-collapse:separate">{cards}</table>'
-
-    # 3. top 10 buys
+    # 1. top 5 buys
     rows = ""
     for i, r in enumerate(top_buys(d), 1):
         o, p = r["s"], r["s"].get("plan") or {}
-        fl = "".join(pill(t, c) for t, c in flags(r))
-        rows += ("<tr>" + td(f'<b style="color:{MUTED}">{i}</b>')
-                 + td(f'<b style="font-size:14px">{e(r["sym"])}</b><br><span style="color:{MUTED};font-size:11.5px">{e(r["sector"])}</span>'
-                      + (f"<br>{fl}" if fl else ""))
-                 + td(f'<b>{nw(tk(r["close"]))}</b><br>{updown(r.get("chg"))}', True)
-                 + td(f'{nw(tk(p.get("take_profit")))}<br><span style="color:{GREEN};font-size:11.5px">{pct(o.get("target_dist"))}</span>', True)
-                 + td(f'{nw(tk(p.get("stop")))}<br><span style="color:{RED};font-size:11.5px">{pct(-o["stop_dist"]) if o.get("stop_dist") is not None else "–"}</span>', True)
-                 + td(f'<b style="color:{GREEN}">{o["hit"] * 100:.0f}%</b> <span style="color:{MUTED};font-size:11px">vs {o["stop_p"] * 100:.0f}%</span>{bar(o["hit"], GREEN, 70)}', True)
-                 + "</tr>")
+        fl = flag(r)
+        rows += (f'<tr><td style="padding:12px 0;border-bottom:1px solid {LINE}">'
+                 f'<table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr>'
+                 f'<td style="width:30px;vertical-align:top"><div style="width:24px;height:24px;line-height:24px;border-radius:12px;background:{INK};color:#fff;'
+                 f'text-align:center;font-size:12px;font-weight:800">{i}</div></td>'
+                 f'<td style="vertical-align:top"><div style="font-size:15px;font-weight:800">{e(r["sym"])} '
+                 f'<span style="font-size:12px;font-weight:400;color:{MUTED}">{e(r["sector"])}</span></div>'
+                 f'<div style="font-size:12.5px;color:#45443f;margin-top:3px">{nw(tk(r["close"]))} {updown(r.get("chg"))} → '
+                 f'<span style="white-space:nowrap">take-profit <b>{e(tk(p.get("take_profit")))}</b> <span style="color:{GREEN}">{pct(o.get("target_dist"))}</span></span> · '
+                 f'<span style="white-space:nowrap">stop {e(tk(p.get("stop")))} <span style="color:{RED}">{pct(-o["stop_dist"]) if o.get("stop_dist") is not None else ""}</span></span></div>'
+                 + (f'<div style="margin-top:5px">{pill(fl[0], fl[1])}</div>' if fl else "")
+                 + f'</td><td style="width:74px;text-align:right;vertical-align:top"><div style="font-size:18px;font-weight:900;color:{GREEN}">{o["hit"] * 100:.0f}%</div>'
+                 f'<div style="font-size:10.5px;color:{MUTED}">reach TP first</div></td></tr></table></td></tr>')
     sell_by = ((top_buys(d)[:1] or [{}])[0].get("s", {}).get("plan") or {}).get("sell_by")
-    sec3 = (f'<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="border-collapse:collapse">'
-            f'<tr>{th("#")}{th("Share")}{th("Price", True)}{th("Take-profit", True)}{th("Stop", True)}{th("TP first vs stop", True)}</tr>{rows}</table>'
-            + (f'<div style="font-size:11.5px;color:{MUTED};margin-top:6px">Sell by {e(sell_by)} if neither level is hit. ⚠ Chasing = jumped today, ranked lower; '
-               f'Must break = a resistance zone sits before the take-profit.</div>' if sell_by else ""))
+    sec1 = (heading("✅", f"Top {N_BUY} buys") + f'<tr><td style="padding:0 22px"><table role="presentation" width="100%" cellpadding="0" cellspacing="0">{rows}</table>'
+            + (f'<div style="font-size:11px;color:{MUTED};margin-top:6px">1-month plan: sell at the take-profit, the stop, or by {e(sell_by)}.</div>' if sell_by else "")
+            + '</td></tr>')
 
-    # 4. top 10 volume
-    vs = top_volume(d)
-    mx = max([r["vspike"] for r in vs] or [1])
-    VCOL = {"Buy": GREEN, "Sell": RED, "Neutral": MUTED}
+    # 2. top 3 sectors
+    secs = top_sectors(d)
+    mx = max([v["net"] for _, v, _ in secs] or [1])
+    medal = ["🥇", "🥈", "🥉"]
     rows = ""
-    for i, r in enumerate(vs, 1):
-        rows += ("<tr>" + td(f'<b style="color:{MUTED}">{i}</b>')
-                 + td(f'<b style="font-size:14px">{e(r["sym"])}</b>' + (" " + pill("1st day", AMBER) if r.get("vfirst") else "")
-                      + f'<br><span style="color:{MUTED};font-size:11.5px">{e(r["sector"])}</span>')
-                 + td(f'<b>{r["vspike"]:.1f}×</b>{bar(r["vspike"] / mx, AMBER, 70)}', True)
-                 + td(e(mn(r.get("val"))), True)
-                 + td(f'{nw(tk(r["close"]))}<br>{updown(r.get("chg"))}', True)
-                 + td(pill(r["s"]["verdict"], VCOL.get(r["s"]["verdict"], MUTED), True), True) + "</tr>")
-    sec4 = (f'<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="border-collapse:collapse">'
-            f'<tr>{th("#")}{th("Share")}{th("Spike", True)}{th("Traded", True)}{th("Price", True)}{th("Tag", True)}</tr>{rows}</table>'
-            f'<div style="font-size:11.5px;color:{MUTED};margin-top:6px">Spike = today\'s turnover vs its average over the previous 7 sessions (Tk {VOL_MIN_TK:g} mn+ traded). '
-            f'A volume spike is not a buy signal by itself: in the backtest, loud up days did worse than average over the next month.</div>')
+    for i, (s, v, a) in enumerate(secs):
+        via = ", ".join(x["sym"] for x in v.get("top_in", [])[:3])
+        rows += (f'<tr><td style="padding:9px 0;border-bottom:1px solid {LINE}">'
+                 f'<table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr>'
+                 f'<td style="font-size:14px;font-weight:700">{medal[i] if i < 3 else ""} {e(s)}'
+                 f'<div style="font-size:11.5px;color:{MUTED};font-weight:400;margin-top:2px">avg share {updown(v.get("ret"))} · via {e(via)}</div></td>'
+                 f'<td style="width:96px;text-align:right;vertical-align:top"><div style="font-size:14px;font-weight:800;color:{GREEN if v["net"] >= 0 else RED}">{e(smn(v["net"]))}</div>'
+                 f'<div style="display:inline-block">{bar(max(v["net"], 0) / mx if mx > 0 else 0, GREEN)}</div></td></tr></table></td></tr>')
+    sec2 = (heading("🏆", f"Top {N_SEC} sectors this week") +
+            f'<tr><td style="padding:0 22px"><table role="presentation" width="100%" cellpadding="0" cellspacing="0">{rows}</table>'
+            f'<div style="font-size:11px;color:{MUTED};margin-top:6px">Net money = turnover on up days minus down days.</div></td></tr>')
 
-    foot = (f'<tr><td style="padding:18px 24px 24px;font-size:11.5px;color:{MUTED};line-height:1.5">'
-            + (f'<a href="{e(site)}" style="display:inline-block;background:{INK};color:#fff;text-decoration:none;padding:9px 16px;border-radius:6px;font-weight:700;font-size:13px;margin-bottom:10px">Open the full site →</a><br>' if site else "")
-            + 'Model estimates from past prices, not investment advice. Commission is not counted; shares bought can\'t be sold for the next 2 sessions (DSE settlement).</td></tr>')
+    # 3. emerging sector of the day
+    em = emerging(d)
+    if em:
+        via = " · ".join(f'<b>{e(x["sym"])}</b> {updown(x.get("ret"))}' for x in em["top_in"])
+        rk = f' · weekly rank #{em["prev"]} → #{em["rank"]}' if em.get("rank") and em.get("prev") else ""
+        card = (f'<div style="background:#fff8e6;border:1px solid #f0d38a;border-radius:10px;padding:14px 16px">'
+                f'<div style="font-size:16px;font-weight:800">{e(em["sector"])}</div>'
+                f'<div style="font-size:13px;color:#45443f;margin-top:4px">{e(em["why"][0].upper() + em["why"][1:])}{e(rk)}.</div>'
+                + (f'<div style="font-size:12.5px;margin-top:8px">Money went into {via}</div>' if via else "")
+                + '</div>')
+    else:
+        card = f'<div style="font-size:13px;color:{MUTED}">No sector broke out today.</div>'
+    sec3 = heading("🚀", "Emerging sector today") + f'<tr><td style="padding:0 22px">{card}</td></tr>'
 
-    body = (head
-            + section("🔄", "Sector update", f"Week of {date_txt(f['week']['start'], '%d %b')} · {f['week']['sessions']} session(s) so far", sec1)
-            + section("🏆", f"Top {N_SEC} sectors this week", "Ranked by net money (turnover on up days minus down days)", sec2)
-            + section("✅", f"Top {N_BUY} Buys", "The site's Top to buy order: 1-month plan, +5% goal", sec3)
-            + section("🔥", f"Top {N_VOL} volume spikes", "All shares, biggest jump in turnover first", sec4)
-            + foot)
+    link = site or ""
+    foot = (f'<tr><td style="padding:24px 22px 22px">'
+            + (f'<div style="font-size:13px">Full details, charts and every share: <a href="{e(link)}" style="color:{GREEN};font-weight:700">{e(link)}</a></div>' if link else "")
+            + f'<div style="font-size:10.5px;color:{MUTED};margin-top:10px;line-height:1.5">Model estimates from past prices, not investment advice. '
+            'Commission not counted; shares bought can\'t be sold for 2 sessions (DSE settlement).</div></td></tr>')
+
     return (f'<!DOCTYPE html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">'
-            f'<title>DSE daily brief</title></head><body style="margin:0;padding:0;background:{BG};font-family:-apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif;color:{INK}">'
-            f'<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:{BG}"><tr><td align="center" style="padding:16px 8px">'
-            f'<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:680px;background:#fff;border-radius:10px;overflow:hidden;border:1px solid {LINE}">'
-            f'{body}</table></td></tr></table></body></html>')
+            f'<title>DSE Brief</title></head><body style="margin:0;padding:0;background:{BG};font-family:-apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif;color:{INK}">'
+            f'<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:{BG}"><tr><td align="center" style="padding:18px 8px">'
+            f'<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:560px;background:#fff;border-radius:12px;border:1px solid {LINE}">'
+            f'{head}{sec1}{sec2}{sec3}{foot}</table></td></tr></table></body></html>')
 
 
 # ------------------------------------------------------------------ sending

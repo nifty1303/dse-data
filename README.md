@@ -8,8 +8,8 @@ Dhaka Stock Exchange data, plus a daily scoring site built from it.
 | Sun–Thu 2:47 PM | Daily prices | Downloads today's prices, rebuilds the site (marked *preliminary*) |
 | Sun–Thu 4:07 PM | Daily prices | Re-checks the last 5 days, rebuilds the site (*final*) |
 | Sun–Thu 5:23 PM | Daily prices | Backup: same as 4:07 PM, in case GitHub skipped an earlier run |
-| Sun–Thu ~3:10 PM | Daily prices | Sends the top 5 Buys (preliminary) by email / WhatsApp, if set up |
-| Sun–Thu 9:07 PM | Top 5 message | Sends the final top 5 Buys by email / WhatsApp, if set up |
+| Sun–Thu ~3:10 PM | Daily prices | Sends the daily brief (preliminary) by email / WhatsApp, if set up |
+| Sun–Thu 9:07 PM | Daily brief message | Sends the final daily brief by email / WhatsApp, if set up |
 | Sat 10:00 PM | Weekly fundamentals | Refreshes every company page (category, holdings, dividends) |
 
 ## Files
@@ -22,7 +22,7 @@ Dhaka Stock Exchange data, plus a daily scoring site built from it.
 - `data/spike_study.csv`: the **Volume-spike study**: every day a share traded 2×+ its previous 7-session turnover and closed 5%+ up (up spikes) or 5%+ down (down spikes), split into the 1st such day and the 2nd in a row. Each is bought at the next open, and the close after 1, 5, 10 and 20 sessions, plus the highest high and lowest low within 20 sessions, are compared with any share on any day. Shown under **Top picks → Volume spike → Spike study**.
 - **Seasonality** tab (`analysis/seasonal.py`): for the running month (or any month picked), how each share did in that calendar month in every earlier year, against the whole market. Shares are labelled Strong habit (up every year and beat the market, +3%+), Good habit (up every year, +1%+), Mixed or Falls this month; the page lists the best seasonal buys (Strong/Good, not tagged Sell, Buy-tagged first), shows what each has done so far this month, and lists shares to avoid. DSE's archive only goes back to Sep 2024, so at most 2 earlier years; seasonality is not used in any ranking.
 - `update.py`: the downloader
-- `notify.py`: the top 5 Buys message. Turned on by repository secrets (Settings → Secrets and variables → Actions): email with `MAIL_USERNAME`, `MAIL_PASSWORD` (for Gmail an app password), `MAIL_TO`; WhatsApp through CallMeBot with `WHATSAPP_PHONE`, `WHATSAPP_APIKEY`. Nothing is sent on a day without trading.
+- `notify.py`: the daily brief: sector update, top 3 sectors by net money this week, top 10 Buys (the site's order) and top 10 volume spikes; an HTML email and a text version for WhatsApp (`python notify.py --preview brief.html` to look at it). Turned on by repository secrets (Settings → Secrets and variables → Actions): email with `MAIL_USERNAME`, `MAIL_PASSWORD` (for Gmail an app password), `MAIL_TO`; WhatsApp through CallMeBot with `WHATSAPP_PHONE`, `WHATSAPP_APIKEY`. Nothing is sent on a day without trading.
 - `analyze.py` + `analysis/`: the scoring pipeline
   - `prep.py`: loads the data and corrects bonus-share / dividend price drops
   - `features.py`: cycles, 2-year regular range, how far the day's high usually reaches and 3-month swing bands, money flow, volume-backed breakouts and resistance zones, junk pattern, market mood, and more

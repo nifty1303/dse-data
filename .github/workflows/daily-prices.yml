@@ -83,9 +83,9 @@ jobs:
           git pull --rebase
           git push
 
-      # Top 5 Buys by email / WhatsApp after the 2:47 PM run (about 3:10 PM); the 9 PM message is notify.yml.
+      # Daily brief by email / WhatsApp after the 2:47 PM run (about 3:10 PM); the 9 PM message is notify.yml.
       # Needs repository secrets (see notify.py); without them nothing is sent. A failed message never stops the site.
-      - name: Send top 5 Buys (afternoon)
+      - name: Send the daily brief (afternoon)
         if: github.event.schedule == '47 8 * * 0-4'
         continue-on-error: true
         env:

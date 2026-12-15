@@ -1,4 +1,4 @@
-name: Top 5 message
+name: Daily brief message
 
 on:
   schedule:
@@ -25,7 +25,7 @@ jobs:
         with:
           python-version: "3.12"
 
-      - name: Send top 5 Buys (evening)
+      - name: Send the daily brief (evening)
         env:
           MAIL_USERNAME: ${{ secrets.MAIL_USERNAME }}
           MAIL_PASSWORD: ${{ secrets.MAIL_PASSWORD }}

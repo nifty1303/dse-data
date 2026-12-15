@@ -1,0 +1,35 @@
+name: Top 5 message
+
+on:
+  schedule:
+    # 15:07 UTC = 9:07 PM Dhaka, Sunday to Thursday: the final picks (settled by the 4:07 PM run)
+    - cron: "7 15 * * 0-4"
+  workflow_dispatch:
+    inputs:
+      force:
+        description: "Send even if there was no trading today (for a test)"
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  send:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Send top 5 Buys (evening)
+        env:
+          MAIL_USERNAME: ${{ secrets.MAIL_USERNAME }}
+          MAIL_PASSWORD: ${{ secrets.MAIL_PASSWORD }}
+          MAIL_TO: ${{ secrets.MAIL_TO }}
+          WHATSAPP_PHONE: ${{ secrets.WHATSAPP_PHONE }}
+          WHATSAPP_APIKEY: ${{ secrets.WHATSAPP_APIKEY }}
+        run: python notify.py --url "https://${{ github.repository_owner }}.github.io/${{ github.event.repository.name }}/" ${{ inputs.force && '--force' || '' }}

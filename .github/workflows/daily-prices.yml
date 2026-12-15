@@ -83,6 +83,20 @@ jobs:
           git pull --rebase
           git push
 
+      # Top 5 Buys by email / WhatsApp after the 2:47 PM run (about 3:10 PM); the 9 PM message is notify.yml.
+      # Needs repository secrets (see notify.py); without them nothing is sent. A failed message never stops the site.
+      - name: Send top 5 Buys (afternoon)
+        if: github.event.schedule == '47 8 * * 0-4'
+        continue-on-error: true
+        env:
+          MAIL_USERNAME: ${{ secrets.MAIL_USERNAME }}
+          MAIL_PASSWORD: ${{ secrets.MAIL_PASSWORD }}
+          MAIL_TO: ${{ secrets.MAIL_TO }}
+          WHATSAPP_PHONE: ${{ secrets.WHATSAPP_PHONE }}
+          WHATSAPP_APIKEY: ${{ secrets.WHATSAPP_APIKEY }}
+          SITE_URL: https://${{ github.repository_owner }}.github.io/${{ github.event.repository.name }}/
+        run: python notify.py
+
       # Stamp this build on the page's CSS/JS links so browsers never mix old code with new data.
       - name: Version stamp
         run: sed -i "s/__V__/$(date -u +%Y%m%d%H%M%S)/g" site/index.html

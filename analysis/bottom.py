@@ -6,6 +6,9 @@ A share is on a day's bottom list when, using only what was known that day:
   - its close is in the bottom 25% of its 2-year range (lowest to highest close of the last
     500 sessions, at least 250 sessions of history), and it is up less than 10% over 20 sessions,
   - it trades: average turnover of Tk 0.5 mn+ a day over 20 sessions, price Tk 3+, not a fund or bond,
+  - it is unlikely to get stuck at a loss: cheap on book (price at most 0.8x book value), it fell
+    first (down 5%+ over 60 sessions), its base is fresh (lowest close of 60 sessions at most 40
+    sessions ago) and its free float isn't very small,
   - it is sitting at the bottom, not still falling: no new 60-session closing low in the last 10
     sessions, its 10-day average not falling, and its recent low holding (the last 10 sessions' low no
     more than 2% under the low of the 30 sessions before). Tested (Jun 2025 to Nov 2026): this costs
@@ -60,6 +63,11 @@ TINY_FLOAT_Q = 0.30
 # the 10-day average not falling (at most -1% over 5 sessions), and the last 10 sessions' low at most
 # 2% under the low of the 30 sessions before.
 NO_NEW_LOW, LOW_WINDOW, MA_SLOPE, LOW_SLACK = 10, 60, -0.01, 0.02
+# Avoid picks that get stuck at a loss (study of past list members, Jun 2025 to Sep 2026: these cut
+# the share still under +1% after 3 months in every period): cheap on book (price <= 0.8x book value),
+# fell first (down 5%+ over 60 sessions), a fresh base (lowest close of 60 sessions at most 40
+# sessions ago) and not a very small free float.
+MAX_R60, MAX_BASE_AGE = -0.05, 40
 TARGET, TARGET2 = 0.25, 0.35
 MIN_EXIT = 0.01                    # after 3 months, sell only at a close at least 1% up; never at a loss
 HOLD_MONTHS = 3
@@ -124,7 +132,7 @@ def features(m, shares):
     ma10 = C.rolling(10).mean()
     held_low = L.rolling(10).min() >= L.shift(10).rolling(30).min() * (1 - LOW_SLACK)
     stable = (low_age >= NO_NEW_LOW) & (ma10 / ma10.shift(5) - 1 >= MA_SLOPE) & held_low
-    return {"stable": stable, "low_age": low_age, "pos": (C - lo) / (hi - lo), "r20": C / C.shift(20) - 1, "turnover": v20, "lo": lo, "hi": hi,
+    return {"stable": stable, "low_age": low_age, "r60": C / C.shift(60) - 1, "pos": (C - lo) / (hi - lo), "r20": C / C.shift(20) - 1, "turnover": v20, "lo": lo, "hi": hi,
             "nreb": nreb, "avg_up": avg_up, "pb": pb, "dry_ratio": v20 / v120, "wake_ratio": v5 / v20,
             "r5": C / C.shift(5) - 1, "signs": S, "score": score}
 
@@ -145,9 +153,11 @@ def day_list(F, dt, tag, m, shares, zcat):
     """The day's whole bottom list, ranked."""
     q = pd.DataFrame({"pos": F["pos"].loc[dt], "r20": F["r20"].loc[dt], "turnover": F["turnover"].loc[dt],
                       "score": F["score"].loc[dt], "price": m.raw_close.loc[dt, shares],
-                      "stable": F["stable"].loc[dt].fillna(False).astype(bool)})
+                      "stable": F["stable"].loc[dt].fillna(False).astype(bool),
+                      "safe": (F["signs"]["cheap"].loc[dt].fillna(False) & ~F["signs"]["tiny_float"].loc[dt].fillna(False)
+                               & (F["r60"].loc[dt] <= MAX_R60) & (F["low_age"].loc[dt] <= MAX_BASE_AGE)).astype(bool)})
     q = q[(q["pos"] <= BOTTOM) & (q["r20"] < MAX_R20) & (q["turnover"] >= MIN_TURNOVER)
-          & (q["price"] >= MIN_PRICE) & m.traded.loc[dt, shares] & q["stable"]]
+          & (q["price"] >= MIN_PRICE) & m.traded.loc[dt, shares] & q["stable"] & q["safe"]]
     if q.empty:
         return q
     q["z"] = zcat.reindex(q.index).astype(int)
@@ -263,7 +273,7 @@ def summary(picks, today, lots_, m, sig, F):
         sets[k] = sm
     src = picks.groupby("source")["date"].nunique().to_dict() if len(picks) else {}
     return {"asof": last, "top": TOP, "list": rows, "signs": dict(SIGNS),
-            "rules": {"no_new_low": NO_NEW_LOW, "low_window": LOW_WINDOW, "bottom": BOTTOM, "max_r20": MAX_R20, "range_days": RANGE_DAYS, "rebound": REBOUND,
+            "rules": {"cheap": CHEAP, "max_r60": MAX_R60, "max_base_age": MAX_BASE_AGE, "no_new_low": NO_NEW_LOW, "low_window": LOW_WINDOW, "bottom": BOTTOM, "max_r20": MAX_R20, "range_days": RANGE_DAYS, "rebound": REBOUND,
                       "rebound_days": REBOUND_DAYS, "min_turnover": MIN_TURNOVER, "min_price": MIN_PRICE,
                       "target": TARGET, "target2": TARGET2, "hold_months": HOLD_MONTHS,
                       "backfill_months": BACKFILL_MONTHS, "live_from": LIVE_FROM, "min_age_months": MIN_AGE_MONTHS},

@@ -1392,6 +1392,7 @@
     const pos = p => h("span", null, h("span", { class: "bbar", title: "Where today's price sits in its 2-year range" }, h("i", { style: `left:calc(${Math.min(1, Math.max(0, p || 0)) * 100}% - 2px)` })), pct(p));
     const bySym = Object.fromEntries(S.summary.stocks.map(r => [r.sym, r]));
     const info = b => h("div", { class: "bline small" },
+      b.backup ? h("div", null, h("b", null, "Backup pick: "), h("span", { class: "muted" }, "fewer than 3 shares passed every rule today; this one is the closest match (weaker on past data).")) : null,
       h("div", null, h("b", null, `Bottom score ${b.score}`), b.z ? h("span", { class: "muted" }, ` → ranks as ${b.rank_score} (Z needs one more point)`) : null, " · ",
         pos(b.pos), ` of 2-year range (${num(b.range_lo)} – ${num(b.range_hi)}) · `, h("b", null, `sitting at the bottom: no new low for ${b.low_age} sessions`),
         b.ma200_gap != null ? ` · ${pct(-b.ma200_gap)} under its 200-day average` : null),
@@ -1412,7 +1413,8 @@
         "The site's top 10 Buys made +4.9% / +9.3% / −0.5% / −2.0% per pick in the four periods, and 38% / 19% / 58% / 72% were still under +1% after 2 months. " +
         "Among bottom shares, what separated the ones that came back from the ones that stayed down: a low share price (Tk 25 or less got stuck 27–31% of the time, above Tk 40 45–53%), far under the 200-day average, cheap on book, a higher score, not overheated, and the model not calling it a Sell (86% of those stayed down). " +
         "With these rules the top 10 made +10.5% / +10.1% / +14.3% / +4.5% and only 16% / 18% / 4% / 30% were under +1% after 2 months. " +
-        "The rules were picked on the same data, so expect less. On some days no share qualifies; that's on purpose."),
+        `The rules were picked on the same data, so expect less. The list always shows at least ${R.min_list || 3}: when fewer pass every rule, it is filled with backup picks (bottom shares sitting at the bottom, score ${R.backup_score || 2}+, not a Sell) that best match the rules above. ` +
+        "Backups were weaker (strict + backup top 3: +8.2% / +8.1% / +3.3% / +0.6%, 24% / 20% / 41% / 53% stuck) but still beat the site's top Buys in 3 of the 4 periods."),
       L.length ? h("div", { class: "picks" }, L.map(b => { const r = bySym[b.sym]; return r ? pickCard(r, b.rank, "buy", info(b)) : null; }))
         : h("div", { class: "note" }, "No share is on the bottom list today."),
       h("p", { class: "small", style: "margin-top:8px" }, h("a", { href: "#bport" }, "Bottom portfolio: what following this list's 2-month plan every day would have made →")));

@@ -1,19 +1,18 @@
 """
-Bottom picks: shares near the bottom of their own 2-year range that haven't moved yet, ranked by a
-bottom score, for a hold of up to 3 months. And a Top 1 / 3 / 5 / 10 portfolio that buys them every day.
+Bottom picks: beaten-down shares sitting at the bottom of their own 2-year range that haven't moved
+yet, ranked by a bottom score, for a hold of up to 2 months. And a Top 1 / 3 / 5 / 10 portfolio that
+buys them every day.
 
 A share is on a day's bottom list when, using only what was known that day:
-  - its close is in the bottom 25% of its 2-year range (lowest to highest close of the last
+  - its close is in the bottom 35% of its 2-year range (lowest to highest close of the last
     500 sessions, at least 250 sessions of history), and it is up less than 10% over 20 sessions,
-  - it trades: average turnover of Tk 0.5 mn+ a day over 20 sessions, price Tk 3+, not a fund or bond,
-  - it is unlikely to get stuck at a loss: cheap on book (price at most 0.8x book value), it fell
-    first (down 5%+ over 60 sessions), its base is fresh (lowest close of 60 sessions at most 40
-    sessions ago) and its free float isn't very small,
+  - it trades: average turnover of Tk 0.5 mn+ a day over 20 sessions, price Tk 3 to 25, not a fund or bond,
+  - it is really beaten down: 10%+ under its 200-session average, down 5%+ over 60 sessions, cheap on
+    book (price at most 0.8x book value), not overheated (14-day RSI at most 60),
+  - bottom score 3+, free float not very small, and the site's model doesn't call it a Sell,
   - it is sitting at the bottom, not still falling: no new 60-session closing low in the last 10
     sessions, its 10-day average not falling, and its recent low holding (the last 10 sessions' low no
-    more than 2% under the low of the 30 sessions before). Tested (Jun 2025 to Nov 2026): this costs
-    some return on average (part of a bounce comes straight off the low) but did better in the falling
-    market of Jun to Aug 2026; kept as the user's risk rule.
+    more than 2% under the low of the 30 sessions before).
 
 Bottom score (+1 each): bounced 20%+ within 60 sessions at least twice before (a swing low: lowest
 close within 20 sessions either side, counted only once both are known); a big habit (4+ such
@@ -23,23 +22,26 @@ than 3% over 5 sessions); cheap (price at most 0.8x book value per share).
 (-1 each): very small free float (bottom 30% of shares by paid-up held by the public); dear (price
 2x+ book value). Book value per share = (paid-up + reserves) / shares from the latest weekly snapshot.
 
-Rank: score, minus 1 for Z category (Z shares need one more point to rank level), non-Z first on
-a tie, then the site's lead, then lower in the range. Top 20 kept.
+Rank: score, minus 1 for Z category, non-Z first on a tie, then the lower price, then the site's lead.
+Top 20 kept.
 
-Why (study, Jun 2025 to Sep 2026, against the average share): over 60 sessions, score 4+ beat
-the average share in all 3 periods (+7.2%, +4.0%, +2.9%), touched +30% within 3 months 27/45/16% of
-the time (average share 21/30/11%) and ended 15%+ down far less often. Z shares at score 4 were
-weaker in the latest period and crashed more, hence the -1. The thresholds were picked on the same
-data, so expect less.
+Why (study of every share and day, Nov 2025 to Oct 2026, 40 sessions after buying, same plan for
+both): the site's top 10 Buys made +4.9 / +9.3 / -0.5 / -2.0% per pick in the four periods and 38 /
+19 / 58 / 72% of them were still under +1% after 2 months. The old bottom list did better on
+average but still got stuck a lot. What separated the bottom shares that came back from those that
+stayed down: low share price (Tk 25 or less: 27-31% stuck vs 45-53% above Tk 40), far under the
+200-session average, cheap on book, a higher score, not overheated, and the model not calling it a
+Sell (86% of those stayed down). With these rules the top 10 made +10.5 / +10.1 / +14.3 / +4.5% and
+16 / 18 / 4 / 30% were still under +1% after 2 months. Picked on the same data, so expect less; on
+some days nothing qualifies.
 
-3-month plan: target +25% (a second level at +35% is shown), no stop-loss (tight stops made it
-worse), sell by 3 months after buying.
+2-month plan: target +15% (a second level at +25% is shown), no stop-loss, sell by 2 months after buying.
 
 Portfolio: each day Tk 1,00,000 goes into the top 1 / 3 / 5 / 10 of the list at the day's close
 (as the Portfolio page: Tk 40k/30k/30k for Top 3, equal otherwise), whole shares. Each lot follows
-the plan: sold at +25% the first day the high reaches it (from the 3rd session; a share bought can't
+the plan: sold at +15% the first day the high reaches it (from the 3rd session; a share bought can't
 be sold sooner), otherwise at the close on its sell-by date if that is at least 1% up; if not, it is
-held (never sold at a loss) until a close at least 1% up or the +25% target. A buying day joins once it is a month
+held (never sold at a loss) until a close at least 1% up or the +15% target. A buying day joins once it is a month
 old; lots still running are valued at the latest close and marked open. Prices are the bonus / dividend corrected series; commission not counted.
 """
 
@@ -49,12 +51,12 @@ import pandas as pd
 from analysis import portfolio
 
 RANGE_DAYS, RANGE_MIN = 500, 250   # 2-year range
-BOTTOM = 0.25                      # bottom 25% of the range
+BOTTOM = 0.35                      # bottom 35% of the range
 MAX_R20 = 0.10                     # not moved yet: up less than 10% over 20 sessions
 SWING = 20                         # swing low: lowest close within 20 sessions either side
 REBOUND, REBOUND_DAYS = 0.20, 60   # a bounce: +20% within 60 sessions
 MIN_TURNOVER = 0.5                 # Tk mn a day, 20-session average
-MIN_PRICE = 3.0
+MIN_PRICE, MAX_PRICE = 3.0, 25.0     # low-priced shares came back far more often
 DRY, WAKE, QUIET = 0.5, 1.3, 0.03
 BIG_REBOUNDS, BIG_AVG = 4, 0.28
 CHEAP, DEAR = 0.8, 2.0
@@ -63,14 +65,13 @@ TINY_FLOAT_Q = 0.30
 # the 10-day average not falling (at most -1% over 5 sessions), and the last 10 sessions' low at most
 # 2% under the low of the 30 sessions before.
 NO_NEW_LOW, LOW_WINDOW, MA_SLOPE, LOW_SLACK = 10, 60, -0.01, 0.02
-# Avoid picks that get stuck at a loss (study of past list members, Jun 2025 to Sep 2026: these cut
-# the share still under +1% after 3 months in every period): cheap on book (price <= 0.8x book value),
-# fell first (down 5%+ over 60 sessions), a fresh base (lowest close of 60 sessions at most 40
-# sessions ago) and not a very small free float.
-MAX_R60, MAX_BASE_AGE = -0.05, 40
-TARGET, TARGET2 = 0.25, 0.35
-MIN_EXIT = 0.01                    # after 3 months, sell only at a close at least 1% up; never at a loss
-HOLD_MONTHS = 3
+# Avoid picks that get stuck at a loss (see the docstring): beaten down (down 5%+ over 60 sessions,
+# 10%+ under the 200-session average), cheap on book, not overheated, score 3+, not a very small free
+# float, not a model Sell.
+MAX_R60, MAX_MA200, MAX_RSI, MIN_SCORE = -0.05, -0.10, 60, 3
+TARGET, TARGET2 = 0.15, 0.25
+MIN_EXIT = 0.01                    # after 2 months, sell only at a close at least 1% up; never at a loss
+HOLD_MONTHS = 2
 FIRST_SELL = 3                     # first session a lot can be sold
 MIN_AGE_MONTHS = 1                 # a buying day joins the portfolio once it is a month old
 TOP = 20
@@ -132,7 +133,10 @@ def features(m, shares):
     ma10 = C.rolling(10).mean()
     held_low = L.rolling(10).min() >= L.shift(10).rolling(30).min() * (1 - LOW_SLACK)
     stable = (low_age >= NO_NEW_LOW) & (ma10 / ma10.shift(5) - 1 >= MA_SLOPE) & held_low
-    return {"stable": stable, "low_age": low_age, "r60": C / C.shift(60) - 1, "pos": (C - lo) / (hi - lo), "r20": C / C.shift(20) - 1, "turnover": v20, "lo": lo, "hi": hi,
+    ma200 = C.rolling(200, min_periods=120).mean()
+    d = C.diff()
+    rsi = 100 - 100 / (1 + d.clip(lower=0).rolling(14).mean() / (-d.clip(upper=0)).rolling(14).mean())
+    return {"ma200_gap": C / ma200 - 1, "rsi": rsi, "stable": stable, "low_age": low_age, "r60": C / C.shift(60) - 1, "pos": (C - lo) / (hi - lo), "r20": C / C.shift(20) - 1, "turnover": v20, "lo": lo, "hi": hi,
             "nreb": nreb, "avg_up": avg_up, "pb": pb, "dry_ratio": v20 / v120, "wake_ratio": v5 / v20,
             "r5": C / C.shift(5) - 1, "signs": S, "score": score}
 
@@ -155,17 +159,18 @@ def day_list(F, dt, tag, m, shares, zcat):
                       "score": F["score"].loc[dt], "price": m.raw_close.loc[dt, shares],
                       "stable": F["stable"].loc[dt].fillna(False).astype(bool),
                       "safe": (F["signs"]["cheap"].loc[dt].fillna(False) & ~F["signs"]["tiny_float"].loc[dt].fillna(False)
-                               & (F["r60"].loc[dt] <= MAX_R60) & (F["low_age"].loc[dt] <= MAX_BASE_AGE)).astype(bool)})
-    q = q[(q["pos"] <= BOTTOM) & (q["r20"] < MAX_R20) & (q["turnover"] >= MIN_TURNOVER)
-          & (q["price"] >= MIN_PRICE) & m.traded.loc[dt, shares] & q["stable"] & q["safe"]]
+                               & (F["r60"].loc[dt] <= MAX_R60) & (F["ma200_gap"].loc[dt] <= MAX_MA200)
+                               & (F["rsi"].loc[dt] <= MAX_RSI)).astype(bool)})
+    q = q[(q["pos"] <= BOTTOM) & (q["r20"] < MAX_R20) & (q["turnover"] >= MIN_TURNOVER) & (q["score"] >= MIN_SCORE)
+          & (q["price"] >= MIN_PRICE) & (q["price"] <= MAX_PRICE) & m.traded.loc[dt, shares] & q["stable"] & q["safe"]]
+    t = tag if tag is not None else pd.DataFrame(columns=["verdict", "lead"])
+    q = q.assign(verdict=t["verdict"].reindex(q.index).fillna("–"), lead=t["lead"].reindex(q.index))
+    q = q[q["verdict"] != "Sell"]
     if q.empty:
         return q
     q["z"] = zcat.reindex(q.index).astype(int)
     q["rank_score"] = q["score"] - q["z"]
-    t = tag if tag is not None else pd.DataFrame(columns=["verdict", "lead"])
-    q["verdict"] = t["verdict"].reindex(q.index).fillna("–")
-    q["lead"] = t["lead"].reindex(q.index)
-    q = q.sort_values(["rank_score", "z", "lead", "pos"], ascending=[False, True, False, True], na_position="last", kind="stable")
+    q = q.sort_values(["rank_score", "z", "price", "lead"], ascending=[False, True, True, False], na_position="last", kind="stable")
     q["brank"] = np.arange(1, len(q) + 1)
     return q
 
@@ -200,7 +205,7 @@ def build(sig, m, recon=None, sector=None, non_equity=()):
 
 
 def lots(picks, m):
-    """Every set's lots under the 3-month plan, in the Portfolio page's columns."""
+    """Every set's lots under the 2-month plan, in the Portfolio page's columns."""
     if picks.empty:
         return pd.DataFrame()
     last = str(m.dates[-1])
@@ -217,15 +222,15 @@ def lots(picks, m):
                 continue
             after = list(m.dates[i + FIRST_SELL:])
             fut = [x for x in after if str(x) <= r.sell_by]
-            first_due = next((str(d) for d in after if str(d) >= r.sell_by), None)   # first session after 3 months
+            first_due = next((str(d) for d in after if str(d) >= r.sell_by), None)   # first session after 2 months
             ret, sdate, exit_ = None, None, None
             for x in after:
                 if m.high.at[x, r.symbol] >= base * (1 + TARGET):          # target, any time
                     ret, sdate, exit_ = TARGET, str(x), "target"
                     break
-                if str(x) >= r.sell_by and m.close.at[x, r.symbol] >= base * (1 + MIN_EXIT):   # 3 months over and 1%+ up
+                if str(x) >= r.sell_by and m.close.at[x, r.symbol] >= base * (1 + MIN_EXIT):   # 2 months over and 1%+ up
                     ret, sdate = m.close.at[x, r.symbol] / base - 1, str(x)
-                    exit_ = "3 months" if str(x) == first_due else "held-to-profit"
+                    exit_ = "2 months" if str(x) == first_due else "held-to-profit"
                     break
             if sdate is not None:
                 status = "closed"
@@ -248,7 +253,7 @@ def _f(x, n=4):
 
 
 def summary(picks, today, lots_, m, sig, F):
-    """Site data: today's top 20 with their score and 3-month plan, and the portfolio sets."""
+    """Site data: today's top 20 with their score and 2-month plan, and the portfolio sets."""
     last = str(m.dates[-1])
     dt = m.dates[-1]
     rows = []
@@ -257,7 +262,7 @@ def summary(picks, today, lots_, m, sig, F):
         rows.append({"rank": int(r["brank"]), "sym": s, "verdict": r["verdict"], "price": _f(r["price"], 2),
                      "score": int(r["score"]), "rank_score": int(r["rank_score"]), "z": bool(r["z"]),
                      "signs": [key for key, _ in SIGNS if bool(F["signs"][key].at[dt, s])],
-                     "pos": _f(r["pos"]), "r20": _f(r["r20"]), "low_age": int(F["low_age"].at[dt, s]), "rebounds": int(F["nreb"].at[dt, s]),
+                     "pos": _f(r["pos"]), "r20": _f(r["r20"]), "low_age": int(F["low_age"].at[dt, s]), "ma200_gap": _f(F["ma200_gap"].at[dt, s]), "rsi": _f(F["rsi"].at[dt, s], 1), "rebounds": int(F["nreb"].at[dt, s]),
                      "avg_up": _f(F["avg_up"].at[dt, s]), "pb": _f(F["pb"].at[dt, s], 2),
                      "dry_ratio": _f(F["dry_ratio"].at[dt, s], 2), "wake_ratio": _f(F["wake_ratio"].at[dt, s], 2),
                      "range_lo": _f(F["lo"].at[dt, s] * k, 2), "range_hi": _f(F["hi"].at[dt, s] * k, 2),
@@ -273,10 +278,10 @@ def summary(picks, today, lots_, m, sig, F):
         sets[k] = sm
     src = picks.groupby("source")["date"].nunique().to_dict() if len(picks) else {}
     return {"asof": last, "top": TOP, "list": rows, "signs": dict(SIGNS),
-            "rules": {"cheap": CHEAP, "max_r60": MAX_R60, "max_base_age": MAX_BASE_AGE, "no_new_low": NO_NEW_LOW, "low_window": LOW_WINDOW, "bottom": BOTTOM, "max_r20": MAX_R20, "range_days": RANGE_DAYS, "rebound": REBOUND,
+            "rules": {"cheap": CHEAP, "max_r60": MAX_R60, "max_ma200": MAX_MA200, "max_rsi": MAX_RSI, "min_score": MIN_SCORE, "max_price": MAX_PRICE, "no_new_low": NO_NEW_LOW, "low_window": LOW_WINDOW, "bottom": BOTTOM, "max_r20": MAX_R20, "range_days": RANGE_DAYS, "rebound": REBOUND,
                       "rebound_days": REBOUND_DAYS, "min_turnover": MIN_TURNOVER, "min_price": MIN_PRICE,
                       "target": TARGET, "target2": TARGET2, "hold_months": HOLD_MONTHS,
                       "backfill_months": BACKFILL_MONTHS, "live_from": LIVE_FROM, "min_age_months": MIN_AGE_MONTHS},
-            "plan": "3month",
+            "plan": "2month",
             "source_days": {k: int(src.get(k, 0)) for k in ("reconstructed", "backfilled", "live")},
             "first": str(picks["date"].min()) if len(picks) else None, "sets": sets}

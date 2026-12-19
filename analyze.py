@@ -51,6 +51,11 @@ CHASE_PENALTY = 0.10    # ... and when it is Chasing today (up 8%+, or 2x+ volum
 STRENGTH_BONUS = 0.10   # lead points added to a Buy's ranking when its price is at or above its usual level (dev2y >= 0):
                         # on unseen days (Nov 2025-Nov 2026) the top 10 made +3.5% vs +2.7% a month over 20 sessions
                         # (10 of 13 months up vs 9), with fewer stops (32% vs 34%)
+MOM_POOL, MOM_WEIGHT = 20, 0.20   # the day's 20 best Buys get up to +0.20 for momentum: average percentile (within those 20)
+                        # of 60-session return, distance above the 50-day average and 20-session return vs the market.
+                        # Study on unseen days (Nov 2025-Nov 2026, top 3 at Tk 40k/30k/30k held 20 sessions): +4.6% a
+                        # month vs +2.6% without (old cheap-only rules +1.5%), worst month -4% vs -7%, 10 of 13 months up;
+                        # last 2 months +6.4% vs +6.5% for the old rules.
 
 
 def build_table(t, panel_day, goal, flat_avg):
@@ -84,6 +89,13 @@ def build_table(t, panel_day, goal, flat_avg):
     t["strong"] = (t["dev2y"].fillna(-1) >= 0) & (t["verdict"] == "Buy")
     t["rank_score"] = (t["tier"] + t["lead"] - RETEST_PENALTY * t["retest_failed"] - CHASE_PENALTY * t["chasing"]
                        + STRENGTH_BONUS * t["strong"] + 1e-6 * t["conf"])
+    pool = t.index[t["verdict"] == "Buy"]
+    pool = t.loc[pool, "rank_score"].sort_values(ascending=False).index[:MOM_POOL]
+    if len(pool) > 1:
+        q = p.loc[pool, ["ret60", "dist_ma50", "rel_mkt20"]]
+        t["mom"] = 0.0
+        t.loc[pool, "mom"] = q.rank(pct=True).mean(axis=1).fillna(0)
+        t["rank_score"] = t["rank_score"] + MOM_WEIGHT * t["mom"]
     t["sell_score"] = (2 - t["tier"]) - t["lead"] + 1e-6 * t["conf"]
     t["rank"] = t["rank_score"].rank(ascending=False, method="first").astype(int)
     for k in pickrank.PANEL_COLS:                                                # inputs of the Buy-list order

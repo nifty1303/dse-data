@@ -1260,7 +1260,7 @@
       intro: "What if you bought the site's top picks every day and sold each one at its best price within the next month? Pick a portfolio size:",
       liveNote: "The Live record page shows the same picks traded with their take-profit and stop.", csv: "data/portfolio.csv" },
     bottom: { file: "data/bottom.json", cache: "bot", hash: "bport", setKey: "bset", title: "Bottom portfolio", chart: "Bottom portfolio profit",
-      intro: "What if you bought the top of the Bottom picks list every day and followed its 3-month plan: sell at +25% when it gets there, otherwise sell after 3 months, no stop-loss? Pick a portfolio size:",
+      intro: "What if you bought the top of the Bottom picks list every day (shares sitting at the bottom, no falling knives) and followed its plan: sell at +25% when it gets there; after 3 months sell only at 1%+ profit, never at a loss? Pick a portfolio size:",
       liveNote: "The Bottom picks page shows today's list and how it is chosen.", csv: "data/bottom_portfolio.csv",
       plan3: true },
   };
@@ -1308,7 +1308,7 @@
     const lotRow = r => h("tr", { onclick: () => go(r.symbol) },
       h("td", null, "#" + r.rank), h("td", null, h("b", null, r.symbol), " ", badge(r.verdict)),
       h("td", { class: "r" }, r.qty.toLocaleString("en-IN")), h("td", { class: "r" }, num(r.buy_price)), h("td", { class: "r" }, bdt(r.invested)),
-      h("td", null, Charts.fmtDate(r.best_date) + (cfg.plan3 ? (r.exit === "target" ? " (target)" : r.exit === "open" ? " (still held)" : " (3 months)") : r.status === "open" ? " (15-day)" : "")), h("td", { class: "r g" }, num(r.sell_price)),
+      h("td", null, Charts.fmtDate(r.best_date) + (cfg.plan3 ? (r.exit === "target" ? " (target)" : r.exit === "open" ? " (still held)" : r.exit === "held" ? " (held past 3 months, waiting for profit)" : r.exit === "held-to-profit" ? " (sold after 3 months, at profit)" : " (3 months)") : r.status === "open" ? " (15-day)" : "")), h("td", { class: "r g" }, num(r.sell_price)),
       h("td", { class: "r" }, String(r.days_held)), h("td", { class: "r" }, bdt(r.proceeds)),
       h("td", { class: "r " + cls(r.profit) }, sbdt(r.profit)), h("td", { class: "r " + cls(r.ret) }, spct(r.ret, 1)));
     const dayCard = (d, open) => h("details", { class: "card pday", open: open || null },
@@ -1323,12 +1323,12 @@
           .map((c, i) => h("th", { class: [2, 3, 4, 6, 7, 8, 9, 10].includes(i) ? "r" : "" }, c)))),
         h("tbody", null, d.lots.map(lotRow)))),
       d.status === "open" && cfg.plan3 ? h("p", { class: "small muted", style: "margin:6px 0 0" },
-        `Some lots are still held (3 months run to ${Charts.fmtDate(d.lots[0].sell_by)}); they are valued at today's close.`) :
+        `Some lots are still held (3 months run to ${Charts.fmtDate(d.lots[0].sell_by)}, then held until a close 1%+ up); they are valued at today's close.`) :
       d.status === "open" ? h("p", { class: "small muted", style: "margin:6px 0 0" },
         `Its month isn't over yet (runs to ${Charts.fmtDate(d.lots[0].sell_by)}), so each lot uses the best price from day 3 to day ${T.buffer}.`) : null);
     const out = h("div", { class: "pview", style: `--pc:var(${colorVar})` }, ...head,
       cfg.plan3 ? h("p", { class: "sub", style: "margin-top:12px" }, `${label}: each session, Tk 1,00,000 goes in: ${amts}, whole shares at that day's close. ` +
-        `Each lot is sold at +25% on the first day its high reaches it (from 3 sessions after buying; a share can't be sold sooner), otherwise at the close 3 months after buying. No stop-loss. Commission is not counted. ` +
+        `Each lot is sold at +25% on the first day its high reaches it (from 3 sessions after buying; a share can't be sold sooner). After 3 months it is sold at the first close at least 1% up; until then it is held, never sold at a loss. No stop-loss. Commission is not counted. ` +
         `Finished lots: ${T.lots - (P.days.reduce((a, d) => a + d.lots.filter(l => l.status === "open").length, 0))} (${T.targets || 0} reached +25%). Only days bought at least 1 month ago are shown; lots still held are valued at today's close. ` +
         `Shown: ${Charts.fmtDate(T.first)} to ${Charts.fmtDate(T.last)}.`) :
       h("p", { class: "sub", style: "margin-top:12px" }, `${label}: each session, Tk 1,00,000 goes in: ${amts}, whole shares at that day's close. ` +
@@ -1336,7 +1336,7 @@
         `Days whose month is over use the best price of that month (${T.closed_days} days, final). Days whose month isn't over yet but are at least ${T.buffer} days old use the best price from day 3 to day ${T.buffer} (${T.open_days} days). ` +
         `Shown: ${Charts.fmtDate(T.first)} to ${Charts.fmtDate(T.last)}.`),
       cfg.plan3 ? h("div", { class: "note" }, h("b", null, "A plan you could follow. "),
-        "Unlike the Portfolio page, this doesn't use hindsight: it sells at a fixed +25% target or after 3 months. Open lots can still go up or down before they are sold.") :
+        "Unlike the Portfolio page, this doesn't use hindsight: it sells at a fixed +25% target, or after 3 months at 1%+ profit. Lots that aren't in profit after 3 months are held and valued at today's close; their loss isn't locked in, but that money stays tied up.") :
       h("div", { class: "note" }, h("b", null, "Best case, in hindsight. "),
         "Nobody knows the month's top in advance, so this is the most these picks could have made, not what you would really get. " +
         cfg.liveNote),

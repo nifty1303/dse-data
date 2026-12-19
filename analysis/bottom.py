@@ -35,7 +35,8 @@ worse), sell by 3 months after buying.
 Portfolio: each day Tk 1,00,000 goes into the top 1 / 3 / 5 / 10 of the list at the day's close
 (as the Portfolio page: Tk 40k/30k/30k for Top 3, equal otherwise), whole shares. Each lot follows
 the plan: sold at +25% the first day the high reaches it (from the 3rd session; a share bought can't
-be sold sooner), otherwise at the close on its sell-by date. A buying day joins once it is a month
+be sold sooner), otherwise at the close on its sell-by date if that is at least 1% up; if not, it is
+held (never sold at a loss) until a close at least 1% up or the +25% target. A buying day joins once it is a month
 old; lots still running are valued at the latest close and marked open. Prices are the bonus / dividend corrected series; commission not counted.
 """
 
@@ -60,6 +61,7 @@ TINY_FLOAT_Q = 0.30
 # 2% under the low of the 30 sessions before.
 NO_NEW_LOW, LOW_WINDOW, MA_SLOPE, LOW_SLACK = 10, 60, -0.01, 0.02
 TARGET, TARGET2 = 0.25, 0.35
+MIN_EXIT = 0.01                    # after 3 months, sell only at a close at least 1% up; never at a loss
 HOLD_MONTHS = 3
 FIRST_SELL = 3                     # first session a lot can be sold
 MIN_AGE_MONTHS = 1                 # a buying day joins the portfolio once it is a month old
@@ -203,24 +205,28 @@ def lots(picks, m):
             base = m.close.at[m.dates[i], r.symbol]
             if qty == 0 or not (np.isfinite(base) and base > 0) or r.date > min_age:   # bought less than a month ago
                 continue
-            fut = [x for x in m.dates[i + FIRST_SELL:] if str(x) <= r.sell_by]
-            hit = None
-            for x in fut:
-                if m.high.at[x, r.symbol] >= base * (1 + TARGET):
-                    hit = x
+            after = list(m.dates[i + FIRST_SELL:])
+            fut = [x for x in after if str(x) <= r.sell_by]
+            first_due = next((str(d) for d in after if str(d) >= r.sell_by), None)   # first session after 3 months
+            ret, sdate, exit_ = None, None, None
+            for x in after:
+                if m.high.at[x, r.symbol] >= base * (1 + TARGET):          # target, any time
+                    ret, sdate, exit_ = TARGET, str(x), "target"
                     break
-            if hit is not None:
-                ret, sdate, status = TARGET, str(hit), "closed"
-            elif last >= r.sell_by:
-                x = fut[-1] if fut else m.dates[i]
-                ret, sdate, status = m.close.at[x, r.symbol] / base - 1, str(x), "closed"
-            else:
+                if str(x) >= r.sell_by and m.close.at[x, r.symbol] >= base * (1 + MIN_EXIT):   # 3 months over and 1%+ up
+                    ret, sdate = m.close.at[x, r.symbol] / base - 1, str(x)
+                    exit_ = "3 months" if str(x) == first_due else "held-to-profit"
+                    break
+            if sdate is not None:
+                status = "closed"
+            else:                                                            # still held, valued at today's close
                 ret, sdate, status = m.close.at[m.dates[-1], r.symbol] / base - 1, last, "open"
+                exit_ = "held" if first_due is not None else "open"
             invested = qty * r.price
             sell = r.price * (1 + ret)
             out.append({"date": r.date, "rank": int(r.rank), "symbol": r.symbol, "verdict": r.verdict, "amount": amt, "qty": qty,
                         "buy_price": round(r.price, 2), "invested": round(invested, 2), "sell_by": r.sell_by, "status": status,
-                        "exit": "target" if hit is not None else "sell-by" if status == "closed" else "open",
+                        "exit": exit_,
                         "sessions": len(fut), "best_date": sdate, "sell_price": round(sell, 2),
                         "days_held": int((pd.Timestamp(sdate) - pd.Timestamp(r.date)).days),
                         "proceeds": round(qty * sell, 2), "profit": round(qty * sell - invested, 2), "ret": round(ret, 4), "set": k})

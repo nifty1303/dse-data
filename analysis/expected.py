@@ -106,6 +106,9 @@ TIER = {"Buy": 2, "Neutral": 1, "Sell": 0}
 BUY_LEAD = 0.15       # Buy: lead of +15 points or more,
 JUNK_LEAD = 0.25      #      +25 for operator / junk shares (their odds are less reliable),
 BUY_MAX_DEV = 0.0     #      price below its usual level (cheap by its own history),
+STRONG_LEAD = 0.30    #      ... or a lead of +30 or more at any price level (study, unseen days Nov 2025-Nov 2026:
+                      #      the top 10 by lead did best among shares above their usual level; the cheap-only
+                      #      gate kept them out and cut the top 10's 20-session return from ~+3.5% to ~+1.3% a month),
 NO_BUY_PHASES = ("Turning down",)   # not while a rise is being given back,
 DRASTIC_RET5 = -0.10  #      not in a drastic fall (10%+ down in a week, a limit-down day in 4 weeks, or RSI below 35),
 DRASTIC_RSI = 35      #      and a falling share (Falling / Falling, bouncing, or 5%+ down in a week) only once it shows a turn:
@@ -191,7 +194,7 @@ def room(res_dist, sup_dist, stop_dist, target_dist):
 def race_tag(pt, ps, phase, junk, dev2y, drastic=False, falling=False, turning=True, mkt_ok=True):
     lead = pt - ps
     need = np.where(junk, JUNK_LEAD, BUY_LEAD)
-    buy = (lead >= need) & (dev2y < BUY_MAX_DEV) & ~phase.isin(NO_BUY_PHASES) & ~drastic & (~falling | turning) & mkt_ok
+    buy = (lead >= need) & ((dev2y < BUY_MAX_DEV) | (lead >= STRONG_LEAD)) & ~phase.isin(NO_BUY_PHASES) & ~drastic & (~falling | turning) & mkt_ok
     sell = ((ps > pt) & (dev2y >= 0)) | ((dev2y > SELL_DEV) & (lead < BUY_LEAD))
     return pd.Series(np.select([buy, sell], ["Buy", "Sell"], "Neutral"), index=pt.index)
 

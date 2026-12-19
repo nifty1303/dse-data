@@ -309,7 +309,7 @@ def dev_text(dv, avg, shift=False):
 
 def tag_reason(r, price, sell_by, basis, tbasis):
     """Rule checks behind the tag, a one-line verdict and the plan's rationale."""
-    from .expected import BUY_LEAD, DRASTIC_RET5, DRASTIC_RSI, GLOOMY, HOT, JUNK_LEAD, NO_BUY_PHASES, SELL_DEV
+    from .expected import BUY_LEAD, STRONG_LEAD, DRASTIC_RET5, DRASTIC_RSI, GLOOMY, HOT, JUNK_LEAD, NO_BUY_PHASES, SELL_DEV
     pt, ps, sd, td = float(r["hit"]), float(r["stop_p"]), float(r["stop_dist"]), float(r["target_dist"])
     dv = float(r["dev2y"]) if not pd.isna(r["dev2y"]) else 0.0
     up, dn = price * (1 + td), price * (1 - sd)
@@ -324,7 +324,7 @@ def tag_reason(r, price, sell_by, basis, tbasis):
     buy = [{"ok": bool(lead >= need),
             "text": f"Take-profit first (Tk {up:,.2f}, +{td:.1%}) {pt:.0%} vs stop first (Tk {dn:,.2f}, −{sd:.1%}) {ps:.0%}: "
                     f"lead {lead * 100:+.0f} points (needs {need * 100:+.0f}" + (", higher for operator / junk shares" if junk else "") + ")"},
-           {"ok": bool(dv < 0), "text": f"Price is below its usual level ({dv:+.1%})"},
+           {"ok": bool(dv < 0 or lead >= STRONG_LEAD), "text": f"Price is below its usual level ({dv:+.1%}), or the lead is {STRONG_LEAD * 100:+.0f}+ (it is {lead * 100:+.0f})"},
            {"ok": bool(ph not in NO_BUY_PHASES), "text": f"Journey is not Turning down (it is {ph})"},
            {"ok": not drastic, "text": "Not in a drastic fall (10%+ down in a week, a limit-down day in 4 weeks, or RSI below 35)"
                                        + (f": {', '.join(hard)}" if hard else "")},

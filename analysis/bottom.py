@@ -23,7 +23,13 @@ than 3% over 5 sessions); cheap (price at most 0.8x book value per share).
 2x+ book value). Book value per share = (paid-up + reserves) / shares from the latest weekly snapshot.
 
 Rank: score, minus 1 for Z category, non-Z first on a tie, then the lower price, then the site's lead.
-Top 20 kept.
+Top 20 kept. The list always has at least 3: on days with fewer strict picks it is filled with backup
+picks: shares in the bottom 35% of their range, up less than 10% over 20 sessions, sitting at the
+bottom, score 2+, free float not very small, not a model Sell, ranked by how well they match the strict
+traits (average percentile of lower price, further under the 200-session average, cheaper on book,
+higher score, lower RSI, bigger 1-year fall). Strict + backup top 3 (same study): +8.2 / +8.1 / +3.3 /
++0.6% per pick, 24 / 20 / 41 / 53% still under +1% after 2 months; weaker than strict picks alone but
+better than the site's top Buys in 3 of the 4 periods.
 
 Why (study of every share and day, Nov 2025 to Oct 2026, 40 sessions after buying, same plan for
 both): the site's top 10 Buys made +4.9 / +9.3 / -0.5 / -2.0% per pick in the four periods and 38 /
@@ -75,6 +81,7 @@ HOLD_MONTHS = 2
 FIRST_SELL = 3                     # first session a lot can be sold
 MIN_AGE_MONTHS = 1                 # a buying day joins the portfolio once it is a month old
 TOP = 20
+MIN_LIST, BACKUP_SCORE = 3, 2           # at least 3 picks a day; backups need score 2+
 BACKFILL_MONTHS = 6
 LIVE_FROM = "2026-12-20"
 SETS = portfolio.SETS
@@ -136,7 +143,7 @@ def features(m, shares):
     ma200 = C.rolling(200, min_periods=120).mean()
     d = C.diff()
     rsi = 100 - 100 / (1 + d.clip(lower=0).rolling(14).mean() / (-d.clip(upper=0)).rolling(14).mean())
-    return {"ma200_gap": C / ma200 - 1, "rsi": rsi, "stable": stable, "low_age": low_age, "r60": C / C.shift(60) - 1, "pos": (C - lo) / (hi - lo), "r20": C / C.shift(20) - 1, "turnover": v20, "lo": lo, "hi": hi,
+    return {"ma200_gap": C / ma200 - 1, "rsi": rsi, "r250": C / C.shift(250) - 1, "stable": stable, "low_age": low_age, "r60": C / C.shift(60) - 1, "pos": (C - lo) / (hi - lo), "r20": C / C.shift(20) - 1, "turnover": v20, "lo": lo, "hi": hi,
             "nreb": nreb, "avg_up": avg_up, "pb": pb, "dry_ratio": v20 / v120, "wake_ratio": v5 / v20,
             "r5": C / C.shift(5) - 1, "signs": S, "score": score}
 
@@ -154,23 +161,29 @@ def day_tags(sig, recon):
 
 
 def day_list(F, dt, tag, m, shares, zcat):
-    """The day's whole bottom list, ranked."""
+    """The day's whole bottom list, ranked: strict picks, then backups up to MIN_LIST."""
     q = pd.DataFrame({"pos": F["pos"].loc[dt], "r20": F["r20"].loc[dt], "turnover": F["turnover"].loc[dt],
                       "score": F["score"].loc[dt], "price": m.raw_close.loc[dt, shares],
+                      "pb": F["pb"].loc[dt], "ma200_gap": F["ma200_gap"].loc[dt], "rsi": F["rsi"].loc[dt], "r250": F["r250"].loc[dt],
                       "stable": F["stable"].loc[dt].fillna(False).astype(bool),
-                      "safe": (F["signs"]["cheap"].loc[dt].fillna(False) & ~F["signs"]["tiny_float"].loc[dt].fillna(False)
+                      "tiny": F["signs"]["tiny_float"].loc[dt].fillna(False).astype(bool),
+                      "safe": (F["signs"]["cheap"].loc[dt].fillna(False)
                                & (F["r60"].loc[dt] <= MAX_R60) & (F["ma200_gap"].loc[dt] <= MAX_MA200)
                                & (F["rsi"].loc[dt] <= MAX_RSI)).astype(bool)})
-    q = q[(q["pos"] <= BOTTOM) & (q["r20"] < MAX_R20) & (q["turnover"] >= MIN_TURNOVER) & (q["score"] >= MIN_SCORE)
-          & (q["price"] >= MIN_PRICE) & (q["price"] <= MAX_PRICE) & m.traded.loc[dt, shares] & q["stable"] & q["safe"]]
     t = tag if tag is not None else pd.DataFrame(columns=["verdict", "lead"])
     q = q.assign(verdict=t["verdict"].reindex(q.index).fillna("–"), lead=t["lead"].reindex(q.index))
-    q = q[q["verdict"] != "Sell"]
+    q = q[(q["pos"] <= BOTTOM) & (q["r20"] < MAX_R20) & (q["turnover"] >= MIN_TURNOVER) & (q["price"] >= MIN_PRICE)
+          & m.traded.loc[dt, shares] & q["stable"] & ~q["tiny"] & (q["verdict"] != "Sell") & (q["score"] >= BACKUP_SCORE)]
     if q.empty:
         return q
     q["z"] = zcat.reindex(q.index).astype(int)
     q["rank_score"] = q["score"] - q["z"]
-    q = q.sort_values(["rank_score", "z", "price", "lead"], ascending=[False, True, True, False], na_position="last", kind="stable")
+    q["backup"] = ~(q["safe"] & (q["score"] >= MIN_SCORE) & (q["price"] <= MAX_PRICE))
+    main = q[~q["backup"]].sort_values(["rank_score", "z", "price", "lead"], ascending=[False, True, True, False], na_position="last", kind="stable")
+    b = q[q["backup"]]
+    parts = [-b["price"], -b["ma200_gap"].fillna(0), -b["pb"].fillna(9), b["score"], -b["rsi"].fillna(100), -b["r250"].fillna(0)]
+    b = b.assign(qual=sum(x.rank(pct=True) for x in parts) / len(parts)).sort_values("qual", ascending=False, kind="stable")
+    q = pd.concat([main, b.head(max(0, MIN_LIST - len(main))).drop(columns="qual")])
     q["brank"] = np.arange(1, len(q) + 1)
     return q
 
@@ -200,7 +213,7 @@ def build(sig, m, recon=None, sector=None, non_equity=()):
         for s, r in q.head(TOP).iterrows():
             rows.append({"date": d, "source": src, "rank": int(r["brank"]), "symbol": s, "verdict": r["verdict"],
                          "price": float(r["price"]), "score": int(r["score"]), "rank_score": int(r["rank_score"]),
-                         "z": bool(r["z"]), "sell_by": sell_by(d)})
+                         "z": bool(r["z"]), "backup": bool(r["backup"]), "sell_by": sell_by(d)})
     return pd.DataFrame(rows), today, F
 
 
@@ -260,7 +273,7 @@ def summary(picks, today, lots_, m, sig, F):
     for s, r in today.head(TOP).iterrows():
         k = m.raw_close.at[dt, s] / m.close.at[dt, s]
         rows.append({"rank": int(r["brank"]), "sym": s, "verdict": r["verdict"], "price": _f(r["price"], 2),
-                     "score": int(r["score"]), "rank_score": int(r["rank_score"]), "z": bool(r["z"]),
+                     "score": int(r["score"]), "rank_score": int(r["rank_score"]), "z": bool(r["z"]), "backup": bool(r["backup"]),
                      "signs": [key for key, _ in SIGNS if bool(F["signs"][key].at[dt, s])],
                      "pos": _f(r["pos"]), "r20": _f(r["r20"]), "low_age": int(F["low_age"].at[dt, s]), "ma200_gap": _f(F["ma200_gap"].at[dt, s]), "rsi": _f(F["rsi"].at[dt, s], 1), "rebounds": int(F["nreb"].at[dt, s]),
                      "avg_up": _f(F["avg_up"].at[dt, s]), "pb": _f(F["pb"].at[dt, s], 2),
@@ -278,7 +291,7 @@ def summary(picks, today, lots_, m, sig, F):
         sets[k] = sm
     src = picks.groupby("source")["date"].nunique().to_dict() if len(picks) else {}
     return {"asof": last, "top": TOP, "list": rows, "signs": dict(SIGNS),
-            "rules": {"cheap": CHEAP, "max_r60": MAX_R60, "max_ma200": MAX_MA200, "max_rsi": MAX_RSI, "min_score": MIN_SCORE, "max_price": MAX_PRICE, "no_new_low": NO_NEW_LOW, "low_window": LOW_WINDOW, "bottom": BOTTOM, "max_r20": MAX_R20, "range_days": RANGE_DAYS, "rebound": REBOUND,
+            "rules": {"cheap": CHEAP, "max_r60": MAX_R60, "max_ma200": MAX_MA200, "max_rsi": MAX_RSI, "min_score": MIN_SCORE, "min_list": MIN_LIST, "backup_score": BACKUP_SCORE, "max_price": MAX_PRICE, "no_new_low": NO_NEW_LOW, "low_window": LOW_WINDOW, "bottom": BOTTOM, "max_r20": MAX_R20, "range_days": RANGE_DAYS, "rebound": REBOUND,
                       "rebound_days": REBOUND_DAYS, "min_turnover": MIN_TURNOVER, "min_price": MIN_PRICE,
                       "target": TARGET, "target2": TARGET2, "hold_months": HOLD_MONTHS,
                       "backfill_months": BACKFILL_MONTHS, "live_from": LIVE_FROM, "min_age_months": MIN_AGE_MONTHS},

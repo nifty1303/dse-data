@@ -345,7 +345,7 @@ def tag_reason(r, price, sell_by, basis, tbasis):
                            "shares this stretched have tended to fall back."))
     elif r["verdict"] == "Buy":
         why = (f"Buy: {pt:.0%} chance of reaching its take-profit Tk {up:,.2f} (+{td:.1%}) before {sell_by} against {ps:.0%} of first falling to "
-               f"its stop Tk {dn:,.2f} (−{sd:.1%}), a lead of {lead * 100:.0f} points; it is {-dv:.1%} below its usual price level, and the journey "
+               f"its stop Tk {dn:,.2f} (−{sd:.1%}), a lead of {lead * 100:.0f} points; " + (f"it is {-dv:.1%} below its usual price level" if dv < 0 else f"it is {dv:.1%} above its usual price level, allowed because the lead is {STRONG_LEAD * 100:+.0f} or more") + f", and the journey "
                f"({ph}) allows a Buy" + (f"; it has been falling but shows a turn ({signs})." if falling else "."))
     else:
         miss = []

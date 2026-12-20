@@ -1,6 +1,6 @@
 """
 Bottom picks: beaten-down shares sitting at the bottom of their own 2-year range that haven't moved
-yet, ranked by a bottom score, for a hold of up to 2 months. And a Top 1 / 3 / 5 / 10 portfolio that
+yet, ranked by a bottom score, for a hold of up to 3 months. And a Top 1 / 3 / 5 / 10 portfolio that
 buys them every day.
 
 A share is on a day's bottom list when, using only what was known that day:
@@ -41,7 +41,11 @@ Sell (86% of those stayed down). With these rules the top 10 made +10.5 / +10.1 
 16 / 18 / 4 / 30% were still under +1% after 2 months. Picked on the same data, so expect less; on
 some days nothing qualifies.
 
-2-month plan: target +15% (a second level at +25% is shown), no stop-loss, sell by 2 months after buying.
+3-month plan: target +15% (a second level at +25% is shown), no stop-loss, sell by 3 months after buying.
+The portfolio buys strict picks only (no backups); on days with fewer strict picks than the set's size the
+rest stays in cash. Study (buy days Nov 2025 - Sep 2026, 60 sessions, Top 3 at 40/30/30): strict picks
+reached +15% within 3 months 80% of the time and 9% were still under +1% after 3 months (avg -3%); with
+backups 62% / 26%; the general Top 3 56% / 28%. Strict picks existed on about half the days. In-sample.
 
 Portfolio: each day Tk 1,00,000 goes into the top 1 / 3 / 5 / 10 of the list at the day's close
 (as the Portfolio page: Tk 40k/30k/30k for Top 3, equal otherwise), whole shares. Each lot follows
@@ -76,8 +80,8 @@ NO_NEW_LOW, LOW_WINDOW, MA_SLOPE, LOW_SLACK = 10, 60, -0.01, 0.02
 # float, not a model Sell.
 MAX_R60, MAX_MA200, MAX_RSI, MIN_SCORE = -0.05, -0.10, 60, 3
 TARGET, TARGET2 = 0.15, 0.25
-MIN_EXIT = 0.01                    # after 2 months, sell only at a close at least 1% up; never at a loss
-HOLD_MONTHS = 2
+MIN_EXIT = 0.01                    # after 3 months, sell only at a close at least 1% up; never at a loss
+HOLD_MONTHS = 3
 FIRST_SELL = 3                     # first session a lot can be sold
 MIN_AGE_MONTHS = 1                 # a buying day joins the portfolio once it is a month old
 TOP = 20
@@ -218,7 +222,9 @@ def build(sig, m, recon=None, sector=None, non_equity=()):
 
 
 def lots(picks, m):
-    """Every set's lots under the 2-month plan, in the Portfolio page's columns."""
+    """Every set's lots under the 3-month plan, strict picks only (backups are not bought), in the Portfolio page's columns."""
+    if len(picks) and "backup" in picks:
+        picks = picks[~picks["backup"].astype(bool)]
     if picks.empty:
         return pd.DataFrame()
     last = str(m.dates[-1])
@@ -235,15 +241,15 @@ def lots(picks, m):
                 continue
             after = list(m.dates[i + FIRST_SELL:])
             fut = [x for x in after if str(x) <= r.sell_by]
-            first_due = next((str(d) for d in after if str(d) >= r.sell_by), None)   # first session after 2 months
+            first_due = next((str(d) for d in after if str(d) >= r.sell_by), None)   # first session after 3 months
             ret, sdate, exit_ = None, None, None
             for x in after:
                 if m.high.at[x, r.symbol] >= base * (1 + TARGET):          # target, any time
                     ret, sdate, exit_ = TARGET, str(x), "target"
                     break
-                if str(x) >= r.sell_by and m.close.at[x, r.symbol] >= base * (1 + MIN_EXIT):   # 2 months over and 1%+ up
+                if str(x) >= r.sell_by and m.close.at[x, r.symbol] >= base * (1 + MIN_EXIT):   # 3 months over and 1%+ up
                     ret, sdate = m.close.at[x, r.symbol] / base - 1, str(x)
-                    exit_ = "2 months" if str(x) == first_due else "held-to-profit"
+                    exit_ = "3 months" if str(x) == first_due else "held-to-profit"
                     break
             if sdate is not None:
                 status = "closed"
@@ -266,7 +272,7 @@ def _f(x, n=4):
 
 
 def summary(picks, today, lots_, m, sig, F):
-    """Site data: today's top 20 with their score and 2-month plan, and the portfolio sets."""
+    """Site data: today's top 20 with their score and 3-month plan, and the portfolio sets."""
     last = str(m.dates[-1])
     dt = m.dates[-1]
     rows = []
@@ -295,6 +301,6 @@ def summary(picks, today, lots_, m, sig, F):
                       "rebound_days": REBOUND_DAYS, "min_turnover": MIN_TURNOVER, "min_price": MIN_PRICE,
                       "target": TARGET, "target2": TARGET2, "hold_months": HOLD_MONTHS,
                       "backfill_months": BACKFILL_MONTHS, "live_from": LIVE_FROM, "min_age_months": MIN_AGE_MONTHS},
-            "plan": "2month",
+            "plan": "3month", "strict_only": True,
             "source_days": {k: int(src.get(k, 0)) for k in ("reconstructed", "backfilled", "live")},
             "first": str(picks["date"].min()) if len(picks) else None, "sets": sets}

@@ -1417,7 +1417,31 @@
         "Backups were weaker (strict + backup top 3: +8.2% / +8.1% / +3.3% / +0.6%, 24% / 20% / 41% / 53% stuck) but still beat the site's top Buys in 3 of the 4 periods."),
       L.length ? h("div", { class: "picks" }, L.map(b => { const r = bySym[b.sym]; return r ? pickCard(r, b.rank, "buy", info(b)) : null; }))
         : h("div", { class: "note" }, "No share is on the bottom list today."),
-      h("p", { class: "small", style: "margin-top:8px" }, h("a", { href: "#bport" }, "Bottom portfolio: what buying only the strict picks with the 3-month plan every day would have made →")));
+      h("p", { class: "small", style: "margin-top:8px" }, h("a", { href: "#bport" }, "Bottom portfolio: what buying only the strict picks with the 3-month plan every day would have made →")),
+      qualitySection(B, R, SG, NEG, pos, bySym));
+  }
+
+  // Quality bottom list: dividend payers near the bottom of their range (analysis/bottom.py, quality_list)
+  function qualitySection(B, R, SG, NEG, pos, bySym) {
+    const Q = B.quality || [], QR = B.quality_rules || {};
+    const qinfo = b => h("div", { class: "bline small" },
+      h("div", null, h("b", null, "Cash dividends: "), (b.divs || []).map(([y, v]) => `${y} ${v ? v + "%" : "none"}`).join(" · "),
+        ` · P/B ${num(b.pb)}`, b.z ? h("span", { class: "muted" }, " · Z category now") : null),
+      h("div", null, `Bottom score ${b.score} · `, pos(b.pos), ` of 2-year range (${num(b.range_lo)} – ${num(b.range_hi)})`,
+        b.ma200_gap != null ? ` · ${pct(-b.ma200_gap)} under its 200-day average` : null),
+      h("div", { class: "bsigns" }, (b.signs || []).map(k => h("span", { class: "bsign" + (NEG.has(k) ? " neg" : "") }, (NEG.has(k) ? "− " : "+ ") + (SG[k] || k)))),
+      h("div", null, h("b", null, "3-month plan: "), `target Tk ${num(b.target)} (+${pct(R.target)})`, h("span", { class: "muted" }, ` · stretch Tk ${num(b.target2)} (+${pct(R.target2)})`),
+        ` · no stop-loss · sell by ${Charts.fmtDate(b.sell_by)}`));
+    return h("div", { style: "margin-top:24px" },
+      h("h2", null, "Quality bottom list"),
+      h("p", { class: "sub" }, `Real dividend payers near the bottom of their range: the same base as above (bottom ${pct(R.bottom)} of the 2-year range, up less than ${pct(R.max_r20)} over the last month, sitting at the bottom, not a Sell, RSI ≤ ${R.max_rsi}), ` +
+        `plus a cash dividend of ${QR.div}%+ in at least ${QR.div_years} of the last 3 years, positive reserves, price ≤ ${QR.max_pb}× book value and under its 200-day average. No price cap and no minimum score. Ranked by bottom score, then cheaper on book. Same 3-month plan.`),
+      h("div", { class: "note" }, h("b", null, "How it did (buy days Nov 2025 – Sep 2026, top 3 a day, 3 months after buying; rules set before the test). "),
+        "About 6 shares a day. Reached +15% within 3 months 65% of the time; 29% were under +1% after 3 months and 10% down 10% or more " +
+        "(all liquid bottom shares: 63% / 38% / 17%). The strict picks above did better on paper (90% / 7% / 0%) but their rules were picked on the same data and they exist only on some days. " +
+        "In the falling market of Jun – Sep 2026 only 31% reached +15% and 72% were under +1% after 3 months."),
+      Q.length ? h("div", { class: "picks" }, Q.map(b => { const r = bySym[b.sym]; return r ? pickCard(r, b.rank, "buy", qinfo(b)) : null; }))
+        : h("div", { class: "note" }, "No share is on the quality list today."));
   }
 
   // ---------- Volume portfolio: the Volume spike list's top 20 tracked for 10 sessions, and top 1/3/5/10 bought every day

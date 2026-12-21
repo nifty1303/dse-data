@@ -55,6 +55,8 @@ held (never sold at a loss) until a close at least 1% up or the +15% target. A b
 old; lots still running are valued at the latest close and marked open. Prices are the bonus / dividend corrected series; commission not counted.
 """
 
+import re
+
 import numpy as np
 import pandas as pd
 
@@ -89,6 +91,16 @@ MIN_LIST, BACKUP_SCORE = 3, 2           # at least 3 picks a day; backups need s
 BACKFILL_MONTHS = 6
 LIVE_FROM = "2026-12-20"
 SETS = portfolio.SETS
+# Quality bottom list: real dividend payers near the bottom of their range, shown beside the strict picks.
+# Same base as the bottom list (bottom 35% of the 2-year range, up less than 10% over 20 sessions, Tk 0.5 mn+
+# turnover, price Tk 3+, sitting at the bottom, free float not very small, not a model Sell, RSI at most 60)
+# plus: a cash dividend of 5%+ in at least 2 of the 3 years before this year, positive reserves, price at most
+# 1.5x book value and under its 200-session average. No price cap and no minimum score. Ranked by score, then
+# cheaper on book. Study (buy days Nov 2025 - Sep 2026, top 3 a day, 60 sessions, rules set before the test):
+# ~6 shares a day, +15% reached within 3 months 65% of the time, 29% under +1% after 3 months, 10% down 10%+
+# (all liquid bottom-ish shares: 63% / 38% / 17%; strict picks 90% / 7% / 0%, but those rules were picked on the
+# same data and exist only some days). Jun-Sep 2026 (falling market): 31% / 72%.
+Q_DIV, Q_DIV_YEARS, Q_MAX_PB, Q_MAX_MA200, Q_TOP = 5.0, 2, 1.5, 0.0, 10
 SIGNS = [("habit", "2+ past bounces"), ("big_habit", "big bounce habit"), ("dry", "volume dried up"),
          ("wake", "volume waking"), ("quiet", "price still quiet"), ("cheap", "cheap on book"),
          ("tiny_float", "very small free float"), ("dear", "dear on book")]
@@ -189,6 +201,37 @@ def day_list(F, dt, tag, m, shares, zcat):
     b = b.assign(qual=sum(x.rank(pct=True) for x in parts) / len(parts)).sort_values("qual", ascending=False, kind="stable")
     q = pd.concat([main, b.head(max(0, MIN_LIST - len(main))).drop(columns="qual")])
     q["brank"] = np.arange(1, len(q) + 1)
+    return q
+
+
+def dividends(text):
+    """{year: cash dividend %} from the fundamentals text, e.g. "10% 2025, 7.5% 2024"."""
+    out = {}
+    for pct, yr in re.findall(r"([\d.]+)%\s*,?\s*(20\d\d)", str(text)):
+        out[int(yr)] = out.get(int(yr), 0.0) + float(pct)
+    return out
+
+
+def quality_list(F, dt, tag, m):
+    """The day's Quality bottom list (see Q_* above), ranked by score, then cheaper on book."""
+    shares = F["pos"].columns
+    info = m.info.reindex(shares)
+    q = pd.DataFrame({k: F[k].loc[dt] for k in ("pos", "r20", "turnover", "score", "pb", "ma200_gap", "rsi")})
+    q["price"] = m.raw_close.loc[dt, shares]
+    t = tag if tag is not None else pd.DataFrame(columns=["verdict", "lead"])
+    q["verdict"] = t["verdict"].reindex(q.index).fillna("–")
+    ok = (m.traded.loc[dt, shares] & F["stable"].loc[dt].fillna(False).astype(bool)
+          & ~F["signs"]["tiny_float"].loc[dt].fillna(False).astype(bool) & (q["verdict"] != "Sell")
+          & (q["pos"] <= BOTTOM) & (q["r20"] < MAX_R20) & (q["turnover"] >= MIN_TURNOVER) & (q["price"] >= MIN_PRICE)
+          & (q["pb"] <= Q_MAX_PB) & (q["ma200_gap"] <= Q_MAX_MA200) & (q["rsi"] <= MAX_RSI) & (info["reserve_mn"] > 0))
+    q = q[ok.fillna(False)]
+    yr = pd.Timestamp(dt).year
+    dv = {s: dividends(info.at[s, "cash_dividend"]) if "cash_dividend" in info else {} for s in q.index}
+    q["divs"] = [[dv[s].get(y, 0.0) for y in (yr - 1, yr - 2, yr - 3)] for s in q.index]
+    q = q[[sum(x >= Q_DIV for x in d) >= Q_DIV_YEARS for d in q["divs"]]] if len(q) else q
+    q["z"] = info["market_category"].reindex(q.index).eq("Z")
+    q = q.sort_values(["score", "pb"], ascending=[False, True], kind="stable")
+    q["qrank"] = np.arange(1, len(q) + 1)
     return q
 
 
@@ -295,8 +338,21 @@ def summary(picks, today, lots_, m, sig, F):
             sm["totals"]["targets"] = int((L["exit"] == "target").sum())
             sm["totals"]["closed_days"] = int(L.loc[L["status"] == "closed", "date"].nunique())
         sets[k] = sm
+    tg = sig[(sig["horizon"] == "short") & (sig["date"] == last)].set_index("symbol") if len(sig) else pd.DataFrame()
+    tg = tg.assign(lead=tg["buy"] - tg["sell"])[["verdict", "lead"]] if len(tg) else None
+    yr = pd.Timestamp(last).year
+    qual = []
+    for s, r in quality_list(F, dt, tg, m).head(Q_TOP).iterrows():
+        k = m.raw_close.at[dt, s] / m.close.at[dt, s]
+        qual.append({"rank": int(r["qrank"]), "sym": s, "verdict": r["verdict"], "price": _f(r["price"], 2), "score": int(r["score"]),
+                     "z": bool(r["z"]), "pb": _f(r["pb"], 2), "pos": _f(r["pos"]), "ma200_gap": _f(r["ma200_gap"]), "rsi": _f(r["rsi"], 1),
+                     "divs": [[yr - 1 - i, _f(x, 2)] for i, x in enumerate(r["divs"])],
+                     "signs": [key for key, _ in SIGNS if bool(F["signs"][key].at[dt, s])],
+                     "range_lo": _f(F["lo"].at[dt, s] * k, 2), "range_hi": _f(F["hi"].at[dt, s] * k, 2),
+                     "target": _f(r["price"] * (1 + TARGET), 2), "target2": _f(r["price"] * (1 + TARGET2), 2), "sell_by": sell_by(last)})
     src = picks.groupby("source")["date"].nunique().to_dict() if len(picks) else {}
-    return {"asof": last, "top": TOP, "list": rows, "signs": dict(SIGNS),
+    return {"asof": last, "top": TOP, "list": rows, "signs": dict(SIGNS), "quality": qual,
+            "quality_rules": {"div": Q_DIV, "div_years": Q_DIV_YEARS, "max_pb": Q_MAX_PB, "max_ma200": Q_MAX_MA200, "top": Q_TOP},
             "rules": {"cheap": CHEAP, "max_r60": MAX_R60, "max_ma200": MAX_MA200, "max_rsi": MAX_RSI, "min_score": MIN_SCORE, "min_list": MIN_LIST, "backup_score": BACKUP_SCORE, "max_price": MAX_PRICE, "no_new_low": NO_NEW_LOW, "low_window": LOW_WINDOW, "bottom": BOTTOM, "max_r20": MAX_R20, "range_days": RANGE_DAYS, "rebound": REBOUND,
                       "rebound_days": REBOUND_DAYS, "min_turnover": MIN_TURNOVER, "min_price": MIN_PRICE,
                       "target": TARGET, "target2": TARGET2, "hold_months": HOLD_MONTHS,

@@ -1262,8 +1262,16 @@
     bottom: { file: "data/bottom.json", cache: "bot", hash: "bport", setKey: "bset", title: "Bottom portfolio", chart: "Bottom portfolio profit",
       intro: "What if you bought only the strict Bottom picks every day (not the backup picks; beaten-down shares sitting at the bottom, no falling knives) and followed its plan: sell at +15% when it gets there; after 3 months sell only at 1%+ profit, never at a loss? On days with fewer strict picks the rest stays in cash. Pick a portfolio size:",
       liveNote: "The Bottom picks page shows today's list and how it is chosen.", csv: "data/bottom_portfolio.csv",
-      plan3: true },
+      plan3: true, toggle: "strict" },
+    bquality: { file: "data/bottom_quality.json", cache: "botq", hash: "bqport", setKey: "bqset", title: "Bottom portfolio", chart: "Quality bottom portfolio profit",
+      intro: "What if you bought the Quality bottom list every day (dividend payers near the bottom of their range, sitting at the bottom) and followed the same plan: sell at +15% when it gets there; after 3 months sell only at 1%+ profit, never at a loss? On days with fewer picks the rest stays in cash. Pick a portfolio size:",
+      liveNote: "The Bottom picks page shows today's quality list and how it is chosen.", csv: "data/bottom_quality_portfolio.csv",
+      plan3: true, toggle: "quality" },
   };
+  // Strict / Quality switch on the Bottom portfolio page
+  const bottomToggle = cfg => cfg.toggle ? h("div", { class: "pseg", role: "tablist", "aria-label": "Which bottom list", style: "margin-bottom:10px" },
+    [["bport", "strict", "Strict picks"], ["bqport", "quality", "Quality picks"]].map(([hs, k, l]) =>
+      h("a", { href: "#" + hs, role: "tab", "aria-selected": String(cfg.toggle === k), class: cfg.toggle === k ? "on" : "", style: "--pc:var(--s1)" }, l))) : null;
   async function viewPortfolio(arg, cfg = PCFG.portfolio) {
     if (!S[cfg.cache]) {
       const res = await fetch(cfg.file, { cache: "no-cache" });
@@ -1298,7 +1306,7 @@
           h("td", { class: "r" }, bdt(t.peak_cash)), h("td", { class: "r " + cls(t.peak_ret) }, spct(t.peak_ret, 1)));
       }))));
     const src = DATA.source_days;
-    const head = [h("h1", null, cfg.title),
+    const head = [h("h1", null, cfg.title), bottomToggle(cfg),
       h("p", { class: "sub" }, cfg.intro),
       segBtns];
     if (!P.days.length) return h("div", { class: "pview", style: `--pc:var(${colorVar})` }, head, h("div", { class: "note" }, "No saved picks yet."));
@@ -1328,7 +1336,7 @@
         `Its month isn't over yet (runs to ${Charts.fmtDate(d.lots[0].sell_by)}), so each lot uses the best price from day 3 to day ${T.buffer}.`) : null);
     const out = h("div", { class: "pview", style: `--pc:var(${colorVar})` }, ...head,
       cfg.plan3 ? h("p", { class: "sub", style: "margin-top:12px" }, `${label}: each session, Tk 1,00,000 goes in: ${amts}, whole shares at that day's close. ` +
-        `Each lot is sold at +15% on the first day its high reaches it (from 3 sessions after buying; a share can't be sold sooner). After 3 months it is sold at the first close at least 1% up; until then it is held, never sold at a loss. No stop-loss. Only strict picks are bought (no backup picks); when a day has fewer strict picks than the set holds, that money stays in cash. Commission is not counted. ` +
+        `Each lot is sold at +15% on the first day its high reaches it (from 3 sessions after buying; a share can't be sold sooner). After 3 months it is sold at the first close at least 1% up; until then it is held, never sold at a loss. No stop-loss. ${cfg.toggle === "quality" ? "Only the Quality bottom list is bought; when a day has fewer picks than the set holds, that money stays in cash." : "Only strict picks are bought (no backup picks); when a day has fewer strict picks than the set holds, that money stays in cash."} Commission is not counted. ` +
         `Finished lots: ${T.lots - (P.days.reduce((a, d) => a + d.lots.filter(l => l.status === "open").length, 0))} (${T.targets || 0} reached +15%). Only days bought at least 1 month ago are shown; lots still held are valued at today's close. ` +
         `Shown: ${Charts.fmtDate(T.first)} to ${Charts.fmtDate(T.last)}.`) :
       h("p", { class: "sub", style: "margin-top:12px" }, `${label}: each session, Tk 1,00,000 goes in: ${amts}, whole shares at that day's close. ` +
@@ -1441,7 +1449,8 @@
         "(all liquid bottom shares: 63% / 38% / 17%). The strict picks above did better on paper (90% / 7% / 0%) but their rules were picked on the same data and they exist only on some days. " +
         "In the falling market of Jun – Sep 2026 only 31% reached +15% and 72% were under +1% after 3 months."),
       Q.length ? h("div", { class: "picks" }, Q.map(b => { const r = bySym[b.sym]; return r ? pickCard(r, b.rank, "buy", qinfo(b)) : null; }))
-        : h("div", { class: "note" }, "No share is on the quality list today."));
+        : h("div", { class: "note" }, "No share is on the quality list today."),
+      h("p", { class: "small", style: "margin-top:8px" }, h("a", { href: "#bqport" }, "Quality bottom portfolio: what buying this list with the 3-month plan every day would have made →")));
   }
 
   // ---------- Volume portfolio: the Volume spike list's top 20 tracked for 10 sessions, and top 1/3/5/10 bought every day
@@ -2169,7 +2178,7 @@
   async function route() {
     const hash = decodeURIComponent(location.hash.slice(1)) || "top";
     const [view, arg] = hash.split("/");
-    document.querySelectorAll("nav.tabs a").forEach(a => a.classList.toggle("on", a.dataset.v === view));
+    document.querySelectorAll("nav.tabs a").forEach(a => a.classList.toggle("on", a.dataset.v === (view === "bqport" ? "bport" : view)));
     let node;
     try {
       if (view === "s" && arg) node = await viewStock(arg);
@@ -2182,6 +2191,7 @@
       else if (view === "vport") node = await viewVolPort(arg);
       else if (view === "bottom") node = await viewBottom();
       else if (view === "bport") node = await viewPortfolio(arg, PCFG.bottom);
+      else if (view === "bqport") node = await viewPortfolio(arg, PCFG.bquality);
       else if (view === "how") node = viewHow();
       else if (view === "season") node = await viewSeason();
       else node = viewTop();

@@ -2158,7 +2158,7 @@
   }
 
   // ---------- routing
-  const TABS = [["top", "Top picks"], ["bottom", "Bottom picks"], ["mine", "My stocks"], ["all", "All shares"], ["sectors", "Sectors"], ["track", "Track record"], ["live", "Live record"], ["portfolio", "Portfolio"], ["vport", "Volume portfolio"], ["bport", "Bottom portfolio"], ["season", "Seasonality"], ["how", "How it works"]];
+  const TABS = [["top", "Top picks"], ["bottom", "Bottom picks"], ["portfolio", "Portfolio"], ["bport", "Bottom portfolio"], ["mine", "My stocks"], ["all", "All shares"], ["sectors", "Sectors"], ["track", "Track record"], ["live", "Live record"], ["vport", "Volume portfolio"], ["season", "Seasonality"], ["how", "How it works"]];
   async function route() {
     const hash = decodeURIComponent(location.hash.slice(1)) || "top";
     const [view, arg] = hash.split("/");

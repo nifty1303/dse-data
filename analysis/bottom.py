@@ -264,6 +264,38 @@ def build(sig, m, recon=None, sector=None, non_equity=()):
     return pd.DataFrame(rows), today, F
 
 
+def build_quality(sig, m, recon, F):
+    """Every day's Quality bottom list (last BACKFILL_MONTHS months) as rows, for its own portfolio."""
+    tags, first_saved = day_tags(sig, recon)
+    start = (pd.Timestamp(m.dates[-1]) - pd.DateOffset(months=BACKFILL_MONTHS)).strftime("%Y-%m-%d")
+    rows = []
+    for dt in m.dates:
+        d = str(dt)
+        if d < start:
+            continue
+        src = "reconstructed" if d < first_saved else "live" if d >= LIVE_FROM else "backfilled"
+        for s, r in quality_list(F, dt, tags.get(d), m).head(Q_TOP).iterrows():
+            rows.append({"date": d, "source": src, "rank": int(r["qrank"]), "symbol": s, "verdict": r["verdict"],
+                         "price": float(r["price"]), "score": int(r["score"]), "z": bool(r["z"]), "sell_by": sell_by(d)})
+    return pd.DataFrame(rows)
+
+
+def quality_summary(qpicks, qlots, m):
+    """Site data for the Quality bottom portfolio: the same sets and plan as the strict one."""
+    sets = {}
+    for k, a in SETS.items():
+        L = qlots[qlots["set"] == k].drop(columns="set") if len(qlots) else pd.DataFrame()
+        sm = portfolio.summary(L, m, a)
+        if len(L):
+            sm["totals"]["targets"] = int((L["exit"] == "target").sum())
+            sm["totals"]["closed_days"] = int(L.loc[L["status"] == "closed", "date"].nunique())
+        sets[k] = sm
+    src = qpicks.groupby("source")["date"].nunique().to_dict() if len(qpicks) else {}
+    return {"asof": str(m.dates[-1]), "plan": "3month", "list_kind": "quality",
+            "source_days": {k: int(src.get(k, 0)) for k in ("reconstructed", "backfilled", "live")},
+            "first": str(qpicks["date"].min()) if len(qpicks) else None, "sets": sets}
+
+
 def lots(picks, m):
     """Every set's lots under the 3-month plan, strict picks only (backups are not bought), in the Portfolio page's columns."""
     if len(picks) and "backup" in picks:

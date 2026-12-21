@@ -39,6 +39,7 @@ PORTFOLIO_CSV = "data/portfolio.csv"
 SPIKES_CSV = "data/spike_study.csv"
 VOLPORT_CSV = "data/volume_portfolio.csv"
 BOTTOM_CSV = "data/bottom_portfolio.csv"
+BOTTOMQ_CSV = "data/bottom_quality_portfolio.csv"
 BUCKETS = ([-9, 0, 0.1, 0.2, 0.3, 9], ["Below 0 (stop more likely)", "0 to +10 pts", "+10 to +20 pts", "+20 to +30 pts", "+30 pts or more"])
 
 
@@ -348,6 +349,11 @@ def main():
     blots.to_csv(BOTTOM_CSV, index=False)
     report._dump(bottom.summary(bpicks, btoday, blots, m, sig, bfeat), f"{args.out}/bottom.json")
     log(f"bottom picks: {len(btoday)} on the list today, {bpicks['date'].nunique() if len(bpicks) else 0} days, {len(blots)} lots")
+    qpicks = bottom.build_quality(sig, m, {d: t[["verdict", "buy", "sell"]] for d, t in tables_all.items()}, bfeat)
+    qlots = bottom.lots(qpicks, m)
+    qlots.to_csv(BOTTOMQ_CSV, index=False)
+    report._dump(bottom.quality_summary(qpicks, qlots, m), f"{args.out}/bottom_quality.json")
+    log(f"quality bottom picks: {qpicks['date'].nunique() if len(qpicks) else 0} days, {len(qlots)} lots")
     if os.environ.get("VOLPORT_DUMP"):
         pd.to_pickle({"sig": sig, "recon": {d: t["verdict"] for d, t in tables_all.items()}}, os.environ["VOLPORT_DUMP"])
     t = tables[key]

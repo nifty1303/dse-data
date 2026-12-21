@@ -103,6 +103,7 @@ def load():
                 "face_value", "reserve_mn", "sponsor_pct", "govt_pct", "institute_pct",
                 "foreign_pct", "public_pct", "market_cap_mn"]:
         info[col] = f[col].reindex(symbols) if col in f else np.nan
+    info["cash_dividend"] = f["cash_dividend"].reindex(symbols) if "cash_dividend" in f else np.nan   # text, e.g. "10% 2025, 8% 2024"
     info["sector"] = info["sector"].fillna("Unknown")
     info["market_category"] = info["market_category"].replace("-", np.nan).fillna("?")
     info["is_equity"] = ~info["sector"].isin(NON_EQUITY)

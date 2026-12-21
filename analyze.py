@@ -56,6 +56,11 @@ MOM_POOL, MOM_WEIGHT = 20, 0.20   # the day's 20 best Buys get up to +0.20 for m
                         # Study on unseen days (Nov 2025-Nov 2026, top 3 at Tk 40k/30k/30k held 20 sessions): +4.6% a
                         # month vs +2.6% without (old cheap-only rules +1.5%), worst month -4% vs -7%, 10 of 13 months up;
                         # last 2 months +6.4% vs +6.5% for the old rules.
+HOT_RET60 = 0.40        # ... but no momentum bonus for a share already up 40%+ over 60 sessions (it still ranks on its lead).
+                        # Study on unseen days, top-20 Buys held 20 sessions: since Jun 2026 such shares made about the same
+                        # as other Buys (+2.4% vs +1.9%) but fell 10%+ within the month twice as often (37% vs 20%); since
+                        # Sep 2026 they lost (-1.7%, 62% fell 10%+). Top 3 a day since Jun 2026: +2.5% vs +2.0%, worst month
+                        # -1.8% vs -2.8%; over the full year +3.7% vs +5.5% (the Nov 2025-May 2026 rally favoured them).
 
 
 def build_table(t, panel_day, goal, flat_avg):
@@ -95,6 +100,7 @@ def build_table(t, panel_day, goal, flat_avg):
         q = p.loc[pool, ["ret60", "dist_ma50", "rel_mkt20"]]
         t["mom"] = 0.0
         t.loc[pool, "mom"] = q.rank(pct=True).mean(axis=1).fillna(0)
+        t.loc[pool, "mom"] = t.loc[pool, "mom"].where(~(q["ret60"] >= HOT_RET60), 0.0)
         t["rank_score"] = t["rank_score"] + MOM_WEIGHT * t["mom"]
     t["sell_score"] = (2 - t["tier"]) - t["lead"] + 1e-6 * t["conf"]
     t["rank"] = t["rank_score"].rank(ascending=False, method="first").astype(int)

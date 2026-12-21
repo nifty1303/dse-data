@@ -1409,20 +1409,8 @@
         ` · no stop-loss · sell by ${Charts.fmtDate(b.sell_by)}`));
     return h("div", { class: "bview" },
       h("h1", null, "Bottom picks"),
-      h("p", { class: "sub" }, `Beaten-down shares sitting at the bottom of their 2-year range that haven't moved yet, for a hold of up to 3 months: today's top ${L.length}, as of ${Charts.fmtDate(B.asof)}. ` +
-        `On the list: price in the bottom ${pct(R.bottom)} of its 2-year range, up less than ${pct(R.max_r20)} over the last month, Tk ${R.min_turnover} mn+ turnover a day, price Tk ${R.min_price} to ${R.max_price}, ` +
-        `and sitting at the bottom, not a falling knife: no new ${R.low_window}-session low in the last ${R.no_new_low} sessions, its 10-day average not falling, and its recent low holding. ` +
-        `To avoid picks that get stuck at a loss it must also be really beaten down (${pct(-R.max_ma200)}+ under its 200-day average, down ${pct(-R.max_r60)}+ over 3 months), cheap on book (price ≤ ${R.cheap}× book value), ` +
-        `not overheated (RSI ≤ ${R.max_rsi}), score ${R.min_score}+, not a very small free float, and not called a Sell by the site's model.`),
-      h("p", { class: "sub" }, `Bottom score: +1 each for 2+ past bounces of ${pct(R.rebound)}+, a big bounce habit (4+ bounces or 28%+ on average), volume dried up (last month at most half its 6-month norm), ` +
-        `volume waking (last week 1.3×+ the month), price still quiet (up less than 3% this week), cheap on book (price ≤ 0.8× book value); −1 each for a very small free float and price 2×+ book value. ` +
-        `Z-category shares rank one point lower. Ties: non-Z first, then the lower price, then the site's lead. The card's own take-profit and stop are the site's usual 1-month plan; the purple line is the 3-month plan.`),
-      h("div", { class: "note" }, h("b", null, "How it did (Nov 2025 – Oct 2026, 2 months after buying, same plan for both: +15% target, else the price after 2 months). "),
-        "The site's top 10 Buys made +4.9% / +9.3% / −0.5% / −2.0% per pick in the four periods, and 38% / 19% / 58% / 72% were still under +1% after 2 months. " +
-        "Among bottom shares, what separated the ones that came back from the ones that stayed down: a low share price (Tk 25 or less got stuck 27–31% of the time, above Tk 40 45–53%), far under the 200-day average, cheap on book, a higher score, not overheated, and the model not calling it a Sell (86% of those stayed down). " +
-        "With these rules the top 10 made +10.5% / +10.1% / +14.3% / +4.5% and only 16% / 18% / 4% / 30% were under +1% after 2 months. " +
-        `The rules were picked on the same data, so expect less. The list always shows at least ${R.min_list || 3}: when fewer pass every rule, it is filled with backup picks (bottom shares sitting at the bottom, score ${R.backup_score || 2}+, not a Sell) that best match the rules above. ` +
-        "Backups were weaker (strict + backup top 3: +8.2% / +8.1% / +3.3% / +0.6%, 24% / 20% / 41% / 53% stuck) but still beat the site's top Buys in 3 of the 4 periods."),
+      h("p", { class: "sub" }, `Beaten-down shares sitting at the bottom of their 2-year range, cheap on book, not falling any more. Hold up to 3 months, target +${pct(R.target)}. As of ${Charts.fmtDate(B.asof)}. ` +
+        "Rules picked on past data, so expect less."),
       L.length ? h("div", { class: "picks" }, L.map(b => { const r = bySym[b.sym]; return r ? pickCard(r, b.rank, "buy", info(b)) : null; }))
         : h("div", { class: "note" }, "No share is on the bottom list today."),
       h("p", { class: "small", style: "margin-top:8px" }, h("a", { href: "#bport" }, "Bottom portfolio: what buying only the strict picks with the 3-month plan every day would have made →")),
@@ -1442,12 +1430,8 @@
         ` · no stop-loss · sell by ${Charts.fmtDate(b.sell_by)}`));
     return h("div", { style: "margin-top:24px" },
       h("h2", null, "Quality bottom list"),
-      h("p", { class: "sub" }, `Real dividend payers near the bottom of their range: the same base as above (bottom ${pct(R.bottom)} of the 2-year range, up less than ${pct(R.max_r20)} over the last month, sitting at the bottom, not a Sell, RSI ≤ ${R.max_rsi}), ` +
-        `plus a cash dividend of ${QR.div}%+ in at least ${QR.div_years} of the last 3 years, positive reserves, price ≤ ${QR.max_pb}× book value and under its 200-day average. No price cap and no minimum score. Ranked by bottom score, then cheaper on book. Same 3-month plan.`),
-      h("div", { class: "note" }, h("b", null, "How it did (buy days Nov 2025 – Sep 2026, top 3 a day, 3 months after buying; rules set before the test). "),
-        "About 6 shares a day. Reached +15% within 3 months 65% of the time; 29% were under +1% after 3 months and 10% down 10% or more " +
-        "(all liquid bottom shares: 63% / 38% / 17%). The strict picks above did better on paper (90% / 7% / 0%) but their rules were picked on the same data and they exist only on some days. " +
-        "In the falling market of Jun – Sep 2026 only 31% reached +15% and 72% were under +1% after 3 months."),
+      h("p", { class: "sub" }, `Dividend payers (${QR.div}%+ cash dividend in ${QR.div_years} of the last 3 years) near the bottom of their range, at most ${QR.max_pb}× book. Same 3-month plan. ` +
+        "Past test: 65% reached +15% within 3 months, 10% were down 10%+."),
       Q.length ? h("div", { class: "picks" }, Q.map(b => { const r = bySym[b.sym]; return r ? pickCard(r, b.rank, "buy", qinfo(b)) : null; }))
         : h("div", { class: "note" }, "No share is on the quality list today."),
       h("p", { class: "small", style: "margin-top:8px" }, h("a", { href: "#bqport" }, "Quality bottom portfolio: what buying this list with the 3-month plan every day would have made →")));
@@ -2174,7 +2158,7 @@
   }
 
   // ---------- routing
-  const TABS = [["top", "Top picks"], ["mine", "My stocks"], ["all", "All shares"], ["sectors", "Sectors"], ["track", "Track record"], ["live", "Live record"], ["bottom", "Bottom picks"], ["portfolio", "Portfolio"], ["vport", "Volume portfolio"], ["bport", "Bottom portfolio"], ["season", "Seasonality"], ["how", "How it works"]];
+  const TABS = [["top", "Top picks"], ["bottom", "Bottom picks"], ["mine", "My stocks"], ["all", "All shares"], ["sectors", "Sectors"], ["track", "Track record"], ["live", "Live record"], ["portfolio", "Portfolio"], ["vport", "Volume portfolio"], ["bport", "Bottom portfolio"], ["season", "Seasonality"], ["how", "How it works"]];
   async function route() {
     const hash = decodeURIComponent(location.hash.slice(1)) || "top";
     const [view, arg] = hash.split("/");

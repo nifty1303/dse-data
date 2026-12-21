@@ -191,6 +191,7 @@ def build(m):
     W["vol20"] = ret.rolling(20, min_periods=10).std()
     W["vol60"] = std60
     W["uc_hits20"] = _sum((ret >= 0.095).astype(float), 20)
+    W["uc_hits10"] = _sum((ret >= 0.095).astype(float), 10)   # display/ranking only (analyze.LIMITUP_PENALTY), not a model input
     W["lc_hits20"] = _sum((ret <= -0.095).astype(float), 20)
     W["drawdown120"] = (c / max120 - 1).clip(-1, 0)
     W["gap_down20"] = _sum((o / c.shift(1) - 1 < -0.05).astype(float), 20)
@@ -746,4 +747,4 @@ FEATURES = [f for fs in ANGLES.values() for f in fs]
 MODEL_ANGLES = {a: cols for a, cols in ANGLES.items() if a != "Market mood"}
 MODEL_FEATURES = [f for fs in MODEL_ANGLES.values() for f in fs]
 INFO_COLS = ["spring", "sm_state", "sm_flow", "sm_cmf", "sm_box", "sm_move", "sm_days", "rt_state", "rt_peak_dist", "rt_low_dist", "brk_level_dist", "brk_last_days", "brk_last_dist", "res_top_dist", "sup_dist", "sup_bot_dist", "sup_touches", "ma5_vs_ma10", "off_low10", "dd20", "up20", "fair_shift", "stop_basis", "target_basis", "up_room", "down_risk", "leg_days", "leg_move", "up_len", "dn_len", "up_pct", "dn_pct",
-             "n_legs", "regularity", "exit_days", "med_trades", "trend_eff", "uc_hits250", "history_days", "chasing"]
+             "n_legs", "regularity", "exit_days", "med_trades", "trend_eff", "uc_hits250", "uc_hits10", "history_days", "chasing"]

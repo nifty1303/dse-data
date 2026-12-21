@@ -61,6 +61,10 @@ HOT_RET60 = 0.40        # ... but no momentum bonus for a share already up 40%+ 
                         # as other Buys (+2.4% vs +1.9%) but fell 10%+ within the month twice as often (37% vs 20%); since
                         # Sep 2026 they lost (-1.7%, 62% fell 10%+). Top 3 a day since Jun 2026: +2.5% vs +2.0%, worst month
                         # -1.8% vs -2.8%; over the full year +3.7% vs +5.5% (the Nov 2025-May 2026 rally favoured them).
+LIMITUP_PENALTY = 0.10  # a Buy with a limit-up day (+9.5%+) in the last 10 sessions: no momentum bonus and moved down 0.10.
+                        # Study on unseen days, top-20 Buys held 20 sessions: such Buys fell 10%+ within the month 28% of the
+                        # time vs 15% (since Jun 2026: 36% vs 21%). Top 3 a day: full year +4.0% vs +3.7%, since Jun 2026
+                        # +2.8% vs +2.5%, since Sep 2026 +2.0% vs +1.3%, with fewer 10%+ dips in each period.
 
 
 def build_table(t, panel_day, goal, flat_avg):
@@ -92,15 +96,16 @@ def build_table(t, panel_day, goal, flat_avg):
     # top 5 Buys a day by ~0.1% per trade in both halves of the year; the top 20 were unchanged.
     t["chasing"] = (p["chasing"] == 1) & (t["verdict"] == "Buy")
     t["strong"] = (t["dev2y"].fillna(-1) >= 0) & (t["verdict"] == "Buy")
+    t["limit_up"] = (p["uc_hits10"].fillna(0) >= 1) & (t["verdict"] == "Buy")
     t["rank_score"] = (t["tier"] + t["lead"] - RETEST_PENALTY * t["retest_failed"] - CHASE_PENALTY * t["chasing"]
-                       + STRENGTH_BONUS * t["strong"] + 1e-6 * t["conf"])
+                       + STRENGTH_BONUS * t["strong"] - LIMITUP_PENALTY * t["limit_up"] + 1e-6 * t["conf"])
     pool = t.index[t["verdict"] == "Buy"]
     pool = t.loc[pool, "rank_score"].sort_values(ascending=False).index[:MOM_POOL]
     if len(pool) > 1:
         q = p.loc[pool, ["ret60", "dist_ma50", "rel_mkt20"]]
         t["mom"] = 0.0
         t.loc[pool, "mom"] = q.rank(pct=True).mean(axis=1).fillna(0)
-        t.loc[pool, "mom"] = t.loc[pool, "mom"].where(~(q["ret60"] >= HOT_RET60), 0.0)
+        t.loc[pool, "mom"] = t.loc[pool, "mom"].where(~((q["ret60"] >= HOT_RET60) | t.loc[pool, "limit_up"]), 0.0)
         t["rank_score"] = t["rank_score"] + MOM_WEIGHT * t["mom"]
     t["sell_score"] = (2 - t["tier"]) - t["lead"] + 1e-6 * t["conf"]
     t["rank"] = t["rank_score"].rank(ascending=False, method="first").astype(int)

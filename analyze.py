@@ -87,8 +87,10 @@ def build_table(t, panel_day, goal, flat_avg):
     t["ret20"], t["mkt_ret20"], t["breadth"] = p["ret20"], p["mkt_ret20"], p["breadth"]
     t["mkt_ok"] = E.market_ok(p["breadth"], p["ret20"], p["mkt_ret20"]).fillna(True)
     t["room"] = E.room(p["res_dist"], p["sup_dist"], t["stop_dist"], t["target_dist"])
+    t["rise60"] = p["rise60"]
+    t["risen"] = E.already_risen(t["rise60"], t["dev2y"])                        # already risen: never a Buy (user's rule)
     t["verdict"] = E.race_tag(t["buy"], t["sell"], t["phase"], t["junk"], t["dev2y"].fillna(0),
-                              t["drastic"], t["falling"], t["turn_signs"] != "", t["mkt_ok"])
+                              t["drastic"], t["falling"], t["turn_signs"] != "", t["mkt_ok"], t["risen"])
     t["tier"] = t["verdict"].map(E.TIER)
     # A Buy whose breakout retest failed is ranked lower among Buys (not untagged): on unseen days such
     # Buys did ~0.8% worse per trade than other Buys of the same day. Display flags: see features.retest.
@@ -339,7 +341,8 @@ def main():
     ev.to_csv(SPIKES_CSV, index=False)
     report._dump(spikes.summary(ev, m), f"{args.out}/spikes.json")
     log(f"first-spike study: {len(ev)} events")
-    vtrack = volport.build(sig, m, {d: t["verdict"] for d, t in tables_all.items()}, info["sector"], prep.NON_EQUITY)
+    risen_w = E.already_risen(panel["rise60"], panel["dev2y"]).unstack()
+    vtrack = volport.build(sig, m, {d: t["verdict"] for d, t in tables_all.items()}, info["sector"], prep.NON_EQUITY, risen_w)
     vlots = volport.build_lots(vtrack)
     vlots.to_csv(VOLPORT_CSV, index=False)
     report._dump(volport.summary(vtrack, vlots, m), f"{args.out}/volport.json")

@@ -323,10 +323,17 @@
     return bull > bear ? ["bull", "Patterns: bullish"] : bear > bull ? ["bear", "Patterns: bearish"] : ["neutral", "Patterns: mixed"];
   }
   // Chasing beside the tag (patterns.chasing_wide, backtested): a loud jump today; such Buys are ranked lower
+  // Already risen (expected.already_risen, the user's rule): 25%+ off its 60-session low and above its usual price: never a Buy
+  function risenFlag(r) {
+    const s = r.s;
+    if (!s || !s.risen) return null;
+    return h("span", { class: "entryflag chase", title: `Up ${spct(s.rise60, 0)} from its lowest close of the last 60 sessions and above its usual price level: not bought after a big run-up, as such shares often slip back` },
+      `⚠ Already risen ${spct(s.rise60, 0)} · not a Buy`);
+  }
   function entryFlag(r) {
     const e = r.entry, v = r.s && r.s.verdict;
-    if (!e || e.lab !== "chasing") return null;
-    return h("span", { class: "entryflag chase", title: e.text }, v === "Buy" ? "⚠ Chasing · ranked lower" : "⚠ Chasing");
+    if (!e || e.lab !== "chasing") return risenFlag(r);
+    return [h("span", { class: "entryflag chase", title: e.text }, v === "Buy" ? "⚠ Chasing · ranked lower" : "⚠ Chasing"), " ", risenFlag(r)];
   }
   // The strip on top of every share card: overall lean, the newest patterns, and what the first one means
   function patBar(r, max = 3, line = true) {
@@ -1529,8 +1536,8 @@
       tracker.appendChild(h("div", { class: "tbl-wrap" }, h("table", { class: "vp-tbl" },
         h("thead", null, h("tr", null, ["#", "Share", "Tag", "Spike", "Bought at", ...Array.from({ length: HOLD }, (_, j) => "D" + (j + 1)), `Max (D${R.first_sell}–${HOLD})`, "10-day"]
           .map((c, j) => h("th", { class: j > 2 ? "r" : "" }, c)))),
-        h("tbody", null, D.rows.map(r => h("tr", { class: r.tag === "Sell" ? "vp-sell" : "", onclick: () => go(r.symbol) },
-          h("td", null, String(r.vrank)), h("td", null, h("b", null, r.symbol)), h("td", null, badge(r.tag)),
+        h("tbody", null, D.rows.map(r => h("tr", { class: r.tag === "Sell" || r.risen ? "vp-sell" : "", onclick: () => go(r.symbol) },
+          h("td", null, String(r.vrank)), h("td", null, h("b", null, r.symbol)), h("td", null, badge(r.tag), r.risen ? h("span", { class: "small muted", title: "Already risen that day (25%+ off its 60-session low and above its usual price): skipped by the portfolios" }, " · risen, skipped") : null),
           h("td", { class: "r" }, num(r.spike, 1) + "×"), h("td", { class: "r" }, num(r.buy_price)),
           ...Array.from({ length: HOLD }, (_, j) => cell(r["d" + (j + 1)])),
           h("td", { class: "r " + cls(r.best) }, h("b", null, spct(r.best, 1)), r.best_day ? h("div", { class: "small muted" }, "D" + r.best_day) : null),
@@ -1560,9 +1567,9 @@
     const firstSaved = ((V.days || []).slice().reverse().find(x => x.source !== "reconstructed") || {}).date;
     const out = h("div", { class: "pview", style: `--pc:var(${colorVar})` },
       h("h1", null, "Volume portfolio"),
-      h("p", { class: "sub" }, `What if you bought the top of the Volume spike list every day (only shares tagged Buy or Neutral, Sell tags skipped) and sold each one at its best price within the next ${HOLD} sessions? Pick a portfolio size:`),
+      h("p", { class: "sub" }, `What if you bought the top of the Volume spike list every day (only shares tagged Buy or Neutral; Sell tags and shares that had already risen 25%+ off their 60-session low while above their usual price are skipped) and sold each one at its best price within the next ${HOLD} sessions? Pick a portfolio size:`),
       segBtns,
-      h("p", { class: "sub", style: "margin-top:12px" }, `${label}: each session, Tk 1,00,000 goes in: ${amts} of that day's Volume spike list (turnover vs the previous ${R.spike_days} sessions, biggest first) whose tag is Buy or Neutral, whole shares at that day's close. ` +
+      h("p", { class: "sub", style: "margin-top:12px" }, `${label}: each session, Tk 1,00,000 goes in: ${amts} of that day's Volume spike list (turnover vs the previous ${R.spike_days} sessions, biggest first) whose tag is Buy or Neutral and that had not already risen (25%+ off its 60-session low while above its usual price), whole shares at that day's close. ` +
         `Each lot is sold at the highest day's high from session ${R.first_sell} (a share bought can't be sold for 2 sessions) to session ${HOLD}. Commission is not counted. ` +
         `Days with ${R.first_sell}–${HOLD - 1} sessions so far use the best price so far (open). Shown: ${Charts.fmtDate(T.first)} to ${Charts.fmtDate(T.last)}.`),
       h("div", { class: "note" }, h("b", null, "Max profit is the best case, in hindsight. "),
@@ -1784,7 +1791,7 @@
           "Rising / Rising, dipping: up over the month (dipping = down this week). Turning down: up over the month but has given back much of it from its recent high. " +
           "Sideways (lifting / slipping): flat over the month. Turning up: down over the month but lifting clearly off its recent low. Falling / Falling, bouncing: down over the month. " +
           "Each share's page also says whether it is doing better or worse than the market, and the market mood: gloomy (under 30% of shares above their 20-day average), calm, or overheated (over 70%)."),
-        h("li", null, h("b", null, "Buy (all must hold): "), "lead of +15 points or more (+25 for operator / junk shares); price below its usual level, or a lead of +30 or more at any price level; journey not Turning down; not in a drastic fall (10%+ down in a week, a limit-down day in 4 weeks, or RSI below 35); if it has been falling (Falling / Falling, bouncing, or 5%+ down in a week), a sign of a turn: a higher 10-day low, the 5-day average back above the 10-day, or 3%+ off its 10-day low; and when the market is gloomy or overheated, the share is doing better than the market over the last month. These are fixed levels: a share isn't compared with other shares."),
+        h("li", null, h("b", null, "Buy (all must hold): "), "lead of +15 points or more (+25 for operator / junk shares); price below its usual level, or a lead of +30 or more at any price level; not already risen (25%+ above its lowest close of the last 60 sessions while above its usual level: on unseen days Nov 2025 – Nov 2026 such Buys made +0.6% a trade vs +1.6% and fell 10%+ within the month 30% vs 12% of the time); journey not Turning down; not in a drastic fall (10%+ down in a week, a limit-down day in 4 weeks, or RSI below 35); if it has been falling (Falling / Falling, bouncing, or 5%+ down in a week), a sign of a turn: a higher 10-day low, the 5-day average back above the 10-day, or 3%+ off its 10-day low; and when the market is gloomy or overheated, the share is doing better than the market over the last month. These are fixed levels: a share isn't compared with other shares."),
         h("li", null, h("b", null, "Sell (either one): "), "the stop is more likely to come first than the take-profit while the price is at or above its usual level; or the price is more than 20% above its usual level without a +15 lead."),
         h("li", null, h("b", null, "Neutral: "), "everything else. Each share's page lists every condition it met or missed, the reasoning behind its plan, and what changed since the previous session."),
         h("li", null, h("b", null, "Usual price level: "), "the share's 2-year average, unless the share has moved to a new price range (last year's average 30%+ away from the year before's, like PENINSULA going from about Tk 11 to Tk 20–25). Then the old range would mislead, so last year's average is used."),

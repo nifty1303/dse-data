@@ -116,12 +116,11 @@ FALL_RET5 = -0.05     #      a higher 10-day low, its 5-day average back above t
 TURN_OFF_LOW = 0.03
 GLOOMY, HOT = 0.30, 0.70   # market mood: share of all shares above their 20-day average. Below 30% (gloomy) or
                            # above 70% (overheated), Buy only shares doing better than the market over the last month
-RISEN_UP = 0.25      # ... and never a share that has already risen: 25%+ above its lowest close of the last 60 sessions
-                      #     while trading above its usual level (the user's rule: don't buy after a big run-up).
-                      #     Unseen days Nov 2025-Nov 2026: such Buys made +0.6% a trade vs +1.6% for the rest (H1 +1.8 vs
-                      #     +2.6%, H2 -0.0 vs +0.6%) and fell 10%+ within the month 30% vs 12% of the time; in the top 5 a day
-                      #     they made +1.4% vs +1.9% for the others, but the shares that replace them are weaker, so the
-                      #     top 5 averages +1.45% vs +1.73% a trade (top 10 +1.45% vs +1.38%).
+RISEN_UP = 0.15      # ... and never a share that has already risen 15%+ over the last 7 sessions, at any price level
+                      #     (the user's rule: don't jump on a share right after a big run-up).
+                      #     Unseen days Nov 2025-Nov 2026: such Buys (4% of Buys) made +0.9% a trade vs +1.5% for the rest and
+                      #     fell 10%+ within the month 32% vs 14% of the time; the top 3 / 5 / 10 a day were about unchanged
+                      #     (+2.10% vs +2.07%, +1.71% vs +1.73%, +1.39% vs +1.38% a trade).
 SELL_DEV = 0.20       # Sell: stop more likely first while the price is at or above its usual level,
                       #       or the price is 20%+ above its usual level without a +15 lead
 
@@ -197,9 +196,9 @@ def room(res_dist, sup_dist, stop_dist, target_dist):
     return pd.Series(np.select([tight, before], ["tight", "capped"], "clear"), index=res_dist.index)
 
 
-def already_risen(rise60, dev2y):
-    """Up RISEN_UP+ from its 60-session low close and above its usual price level: not bought."""
-    return (rise60.fillna(0) >= RISEN_UP) & (dev2y.fillna(0) > 0)
+def already_risen(rise7):
+    """Up RISEN_UP+ over the last 7 sessions: not bought."""
+    return rise7.fillna(0) >= RISEN_UP
 
 
 def race_tag(pt, ps, phase, junk, dev2y, drastic=False, falling=False, turning=True, mkt_ok=True, risen=False):

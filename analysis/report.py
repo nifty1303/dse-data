@@ -318,7 +318,7 @@ def tag_reason(r, price, sell_by, basis, tbasis):
     drastic, falling, signs = bool(r["drastic"]), bool(r["falling"]), str(r["turn_signs"] or "")
     br, m20, r20 = float(r["breadth"]), float(r["mkt_ret20"]), float(r["ret20"])
     mkt_ok, extreme = bool(r["mkt_ok"]), not pd.isna(br) and (br < GLOOMY or br > HOT)
-    rise = float(r["rise60"]) if "rise60" in r and not pd.isna(r["rise60"]) else 0.0
+    rise = float(r["rise7"]) if "rise7" in r and not pd.isna(r["rise7"]) else 0.0
     risen = bool(r.get("risen", False))
     hard = [s for s, on in [(f"{float(r['ret5']):+.0%} this week", float(r["ret5"]) < DRASTIC_RET5),
                             (f"{int(r['lc_hits20'])} limit-down day(s) in 4 weeks", r["lc_hits20"] > 0),
@@ -327,8 +327,7 @@ def tag_reason(r, price, sell_by, basis, tbasis):
             "text": f"Take-profit first (Tk {up:,.2f}, +{td:.1%}) {pt:.0%} vs stop first (Tk {dn:,.2f}, −{sd:.1%}) {ps:.0%}: "
                     f"lead {lead * 100:+.0f} points (needs {need * 100:+.0f}" + (", higher for operator / junk shares" if junk else "") + ")"},
            {"ok": bool(dv < 0 or lead >= STRONG_LEAD), "text": f"Price is below its usual level ({dv:+.1%}), or the lead is {STRONG_LEAD * 100:+.0f}+ (it is {lead * 100:+.0f})"},
-           {"ok": not risen, "text": f"Has not already risen: less than {RISEN_UP:.0%} above its lowest close of the last 60 sessions, "
-                                     f"or still below its usual level (it is {rise:+.0%} off that low, {dv:+.1%} vs usual)"},
+           {"ok": not risen, "text": f"Has not already risen {RISEN_UP:.0%}+ over the last 7 sessions (it moved {rise:+.1%})"},
            {"ok": bool(ph not in NO_BUY_PHASES), "text": f"Journey is not Turning down (it is {ph})"},
            {"ok": not drastic, "text": "Not in a drastic fall (10%+ down in a week, a limit-down day in 4 weeks, or RSI below 35)"
                                        + (f": {', '.join(hard)}" if hard else "")},
@@ -355,11 +354,11 @@ def tag_reason(r, price, sell_by, basis, tbasis):
         miss = []
         if lead < need:
             miss.append(f"its lead of {lead * 100:+.0f} points is below {need * 100:+.0f}")
-        if dv >= 0 and not risen:
+        if dv >= 0:
             miss.append(f"it is {dv:+.1%} vs its usual price level, so not cheap")
         if risen:
-            miss.append(f"it has already risen {rise:+.0%} from its lowest close of the last 60 sessions and trades {dv:+.1%} above its usual "
-                        "price level: not bought after a big run-up, as such shares often slip back")
+            miss.append(f"it has already risen {rise:+.0%} over the last 7 sessions: not bought right after a big run-up, "
+                        "as such shares often slip back")
         if ph in NO_BUY_PHASES:
             miss.append("it is turning down: it has given back much of its recent rise, wait for it to settle")
         if drastic:
@@ -622,7 +621,7 @@ def build(m, panel, ex, H, market_mood, out_dir, run_kind):
                 "days_top": days_in_top(key, sym), "why": why, "caution": caution,
                 "tag_why": tag_why, "rule_buy": rule_buy, "rule_sell": rule_sell,
                 "tag_since": str(since), "tag_days": n_days, "plan": plan, "retest_down": bool(r.get("retest_failed", False)),
-                "risen": bool(r.get("risen", False)), "rise60": _r(r.get("rise60"), 4)}
+                "risen": bool(r.get("risen", False)), "rise7": _r(r.get("rise7"), 4)}
 
     # Sudden volume: a day's turnover against its average over the previous 7 sessions,
     # leaving out days with no trades (e.g. record dates, when the share doesn't trade).

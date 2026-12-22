@@ -154,8 +154,8 @@ def build(m):
     # Turn-around signs for falling shares (used by the Buy rule, not the model).
     W["ma5_vs_ma10"] = (_mean(c, 5, 5) / _mean(c, 10, 10) - 1).clip(-0.5, 0.5)
     W["off_low10"] = (c / l.rolling(10, min_periods=5).min() - 1).clip(0, 2)
-    # How far the close is above its lowest close of the last 60 sessions (the "already risen" check, expected.RISEN_UP)
-    W["rise60"] = (c / c.rolling(60, min_periods=20).min() - 1).clip(0, 5)
+    # Change over the last 7 sessions (the "already risen" check, expected.RISEN_UP)
+    W["rise7"] = (c / c.shift(7) - 1).clip(-0.9, 5)
     # Where the price sits against its last month: below the 20-day high, above the 20-day low (journey label).
     W["dd20"] = (c / c.rolling(20, min_periods=10).max() - 1).clip(-1, 0)
     W["up20"] = (c / c.rolling(20, min_periods=10).min() - 1).clip(0, 5)
@@ -748,5 +748,5 @@ FEATURES = [f for fs in ANGLES.values() for f in fs]
 # shares beat others. Backtests improved without it, so it drives the warning banner only.
 MODEL_ANGLES = {a: cols for a, cols in ANGLES.items() if a != "Market mood"}
 MODEL_FEATURES = [f for fs in MODEL_ANGLES.values() for f in fs]
-INFO_COLS = ["spring", "sm_state", "sm_flow", "sm_cmf", "sm_box", "sm_move", "sm_days", "rt_state", "rt_peak_dist", "rt_low_dist", "brk_level_dist", "brk_last_days", "brk_last_dist", "res_top_dist", "sup_dist", "sup_bot_dist", "sup_touches", "ma5_vs_ma10", "off_low10", "rise60", "dd20", "up20", "fair_shift", "stop_basis", "target_basis", "up_room", "down_risk", "leg_days", "leg_move", "up_len", "dn_len", "up_pct", "dn_pct",
+INFO_COLS = ["spring", "sm_state", "sm_flow", "sm_cmf", "sm_box", "sm_move", "sm_days", "rt_state", "rt_peak_dist", "rt_low_dist", "brk_level_dist", "brk_last_days", "brk_last_dist", "res_top_dist", "sup_dist", "sup_bot_dist", "sup_touches", "ma5_vs_ma10", "off_low10", "rise7", "dd20", "up20", "fair_shift", "stop_basis", "target_basis", "up_room", "down_risk", "leg_days", "leg_move", "up_len", "dn_len", "up_pct", "dn_pct",
              "n_legs", "regularity", "exit_days", "med_trades", "trend_eff", "uc_hits250", "uc_hits10", "history_days", "chasing"]

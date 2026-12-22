@@ -18,7 +18,8 @@ max profit = the highest day's high from session 3 to 10 (a share bought can't b
 2 trading sessions, so the 1st chance to sell is session 3). 10-day result = the close of session 10.
 
 Portfolios (same principle as analysis/portfolio.py): each day Tk 1,00,000 goes into the top 1 / 3 /
-5 / 10 shares of that day's list whose tag is Buy or Neutral (Sell tags skipped, the next one taken),
+5 / 10 shares of that day's list whose tag is Buy or Neutral (Sell tags skipped, the next one taken; shares
+already up 15%+ over the last 7 sessions, expected.already_risen, are marked and skipped only if SKIP_RISEN),
 whole shares at the close. Each lot is sold at its max price (session 3 to 10), a hindsight best
 case; the 10-day close result is shown beside it as a plain "hold 10 sessions" check. A day with
 3-9 sessions so far is "open" (best so far); younger days aren't in the portfolio yet.
@@ -36,6 +37,8 @@ HOLD = 10            # sessions tracked
 FIRST_SELL = 3       # first session a lot can be sold (2 sessions' wait)
 LIVE_FROM = "2026-12-11"
 OK_TAGS = ("Buy", "Neutral")
+SKIP_RISEN = False   # skip shares already up 15%+ in 7 sessions? Off: on 248 days to Dec 2026 skipping them cut the top 3's
+                     # 10-session hold from +2.1% to +0.8% a lot (max profit +10.0% -> +8.1%); spikes are risers by nature
 SETS = portfolio.SETS
 
 
@@ -56,7 +59,7 @@ def day_tags(sig, recon):
     return out, first
 
 
-def build(sig, m, recon=None, sector=None, non_equity=()):
+def build(sig, m, recon=None, sector=None, non_equity=(), risen=None):
     """One row per (day, list position 1..20) with the next 10 sessions."""
     tags, first_saved = day_tags(sig, recon)
     ratio = spike_ratio(m)
@@ -80,7 +83,8 @@ def build(sig, m, recon=None, sector=None, non_equity=()):
             if not (np.isfinite(base) and base > 0):
                 continue
             path = (m.close.loc[fut, sym] / base - 1).tolist()
-            row = {"date": d, "source": src, "vrank": k, "symbol": sym, "tag": t.get(sym, "–"),
+            rz = risen is not None and m.dates[i] in risen.index and sym in risen.columns and bool(risen.at[m.dates[i], sym])
+            row = {"date": d, "source": src, "vrank": k, "symbol": sym, "tag": t.get(sym, "–"), "risen": rz,
                    "spike": round(float(r[sym]), 2), "day_chg": _r(chg.at[m.dates[i], sym]),
                    "turnover": _r(m.value.at[m.dates[i], sym], 2), "buy_price": _r(m.raw_close.at[m.dates[i], sym], 2),
                    "sessions": n, "status": "closed" if n >= HOLD else "open"}
@@ -103,8 +107,9 @@ def build(sig, m, recon=None, sector=None, non_equity=()):
 
 
 def lots_for(track, amounts):
-    """Portfolio lots: top N Buy/Neutral of each day's list, sold at the max (session 3-10)."""
-    ok = track[track["tag"].isin(OK_TAGS) & (track["sessions"] >= FIRST_SELL) & track["best"].notna()].copy()
+    """Portfolio lots: top N Buy/Neutral of each day's list (already-risen ones skipped if SKIP_RISEN), sold at the max (session 3-10)."""
+    risen = track["risen"] if SKIP_RISEN and "risen" in track else False
+    ok = track[track["tag"].isin(OK_TAGS) & ~risen & (track["sessions"] >= FIRST_SELL) & track["best"].notna()].copy()
     ok = ok.sort_values(["date", "vrank"])
     ok["rank"] = ok.groupby("date").cumcount() + 1
     ok = ok[ok["rank"].isin(amounts)]
@@ -164,7 +169,7 @@ def _group_stats(x):
 
 def summary(track, lots, m):
     out = {"asof": str(m.dates[-1]), "rules": {"top": TOP, "hold": HOLD, "first_sell": FIRST_SELL, "spike_days": SPIKE_DAYS,
-                                               "tags": list(OK_TAGS), "live_from": LIVE_FROM},
+                                               "tags": list(OK_TAGS), "live_from": LIVE_FROM, "skip_risen": SKIP_RISEN},
            "sets": {k: _summary_set(lots[lots["set"] == k].drop(columns="set"), m, SETS[k]) for k in SETS}}
     if track.empty:
         out.update({"stats": {}, "days": []})
@@ -174,7 +179,7 @@ def summary(track, lots, m):
               **{f"rank_{a}_{b}": track[track["vrank"].between(a, b)] for a, b in ((1, 1), (2, 3), (4, 5), (6, 10), (11, 20))}}
     out["stats"] = {k: _group_stats(v) for k, v in groups.items()}
     out["source_days"] = {s: int(track.loc[track["source"] == s, "date"].nunique()) for s in ("reconstructed", "backfilled", "live")}
-    keep = ["vrank", "symbol", "tag", "spike", "day_chg", "buy_price", "sessions", "status"] + [f"d{j}" for j in range(1, HOLD + 1)] + ["best", "best_day", "worst", "r10", "last"]
+    keep = ["vrank", "symbol", "tag", "risen", "spike", "day_chg", "buy_price", "sessions", "status"] + [f"d{j}" for j in range(1, HOLD + 1)] + ["best", "best_day", "worst", "r10", "last"]
     days = []
     for d, g in track.groupby("date"):
         g = g.sort_values("vrank")
@@ -200,4 +205,6 @@ def _clean(v):
         return None if not np.isfinite(v) else float(v)
     if isinstance(v, np.integer):
         return int(v)
+    if isinstance(v, np.bool_):
+        return bool(v)
     return v

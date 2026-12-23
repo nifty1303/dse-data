@@ -1,6 +1,6 @@
 """Classic chart patterns and market-structure (Smart Money Concepts) signals on each share's latest prices.
 
-Display only: no tag rule or model input uses them. Every detector works on log prices, so a percentage is a
+No tag rule or model input uses them; a fresh bullish break only spares a high-priced Buy its lower ranking (fresh_break). Every detector works on log prices, so a percentage is a
 difference and the bearish twin of a pattern is the same detector run on the mirrored chart (highs <-> -lows).
 Swing points are only used once they are confirmed (k sessions later), so nothing looks into the future.
 """
@@ -414,4 +414,76 @@ def entry_labels(m, syms):
         out[sym] = {"lab": "chasing", "chg": round(g, 4), "volx": None if not vol else round(float(x), 2),
                     "text": f"Up {g:.1%} today{vol}. Buying right after a loud jump did worse than the average share "
                             f"(−0.65% over the month), so a Buy like this is ranked lower in the Top Buy list (0.10 off its score)."}
+    return out
+
+
+# ----------------------------------------------------------------- High price: with or without a fresh breakout
+# The user's rule: entering a share that is already high in its range is discouraged (distribution can start any
+# time), but a real breakout is a different case. Used by analyze.build_table to order the Buys, never the tag.
+HIGH_POS = 0.70      # "high": the close sits above 70% of its 2-year low-to-high range
+HIGH_LOOK, HIGH_MIN = 500, 250
+BOS_HOLD = 5         # a bullish BOS counts for 5 sessions after it, while the close holds above the broken swing high
+BOS_NEAR = 0.05      # ... and is no more than 5% above it (further up is chasing, not a breakout entry)
+BREAK_TEXT = {1: "Bullish BOS (break of structure)", 2: "volume-backed breakout", 3: "confirmed bullish chart pattern"}
+
+
+def range_pos(close):
+    """date x symbol: where the close sits between its lowest (0) and highest (1) close of the last 2 years."""
+    r = close.rolling(HIGH_LOOK, min_periods=HIGH_MIN)
+    lo, hi = r.min(), r.max()
+    return (close - lo) / (hi - lo).replace(0, np.nan)
+
+
+def _bos_days(ch):
+    """Per session: True while a bullish BOS (see structure) of the last BOS_HOLD sessions holds near its level."""
+    P, T = ch.peaks(3), ch.troughs(3)
+    trend, hi, lo, hi_b, lo_b, last = 0, None, None, True, True, None
+    pi = ti = 0
+    out = np.zeros(ch.n, bool)
+    for j in range(ch.n):
+        while pi < len(P) and P[pi] + 3 <= j:
+            hi, hi_b, pi = ch.H[P[pi]], False, pi + 1
+        while ti < len(T) and T[ti] + 3 <= j:
+            lo, lo_b, ti = ch.L[T[ti]], False, ti + 1
+        if hi is not None and not hi_b and ch.C[j] > hi:
+            if trend == 1:
+                last = (j, hi)
+            trend, hi_b = 1, True
+        if lo is not None and not lo_b and ch.C[j] < lo:
+            trend, lo_b, last = -1, True, None
+        if last and j - last[0] <= BOS_HOLD:
+            out[j] = 0 < ch.C[j] - last[1] <= math.log(1 + BOS_NEAR)
+    return out
+
+
+def fresh_break(high, low, close, volume, vol_breakout5, pos, days):
+    """date x symbol: 1 bullish BOS, 2 volume-backed breakout still holding (features.breakout), 3 a bullish chart
+    pattern confirmed in the last sessions, 0 none. Only looked for where the price is high, on the last `days`
+    sessions. Each day uses that day's data and earlier only."""
+    out = pd.DataFrame(0.0, index=close.index, columns=close.columns)
+    start = max(0, len(close) - days)
+    high_at = (pos > HIGH_POS).to_numpy(copy=True)
+    high_at[:start] = False
+    for k in np.flatnonzero(high_at.any(0)):
+        sym = close.columns[k]
+        c = close[sym].to_numpy(float)
+        ok = ~np.isnan(c)
+        h, l, v = (x[sym].to_numpy(float)[ok] for x in (high, low, volume))
+        c, v, rows = c[ok], np.nan_to_num(v), np.flatnonzero(ok)
+        if len(c) < 80 or not (np.minimum(h, l) > 0).all():
+            continue
+        bos = _bos_days(Chart(h, l, c, v))
+        vb = vol_breakout5[sym].to_numpy(float)[ok] > 0
+        res = np.where(bos, 1.0, np.where(vb, 2.0, 0.0))
+        for j in np.flatnonzero(high_at[rows, k] & (res == 0)):
+            if j < 79:
+                continue
+            s = slice(max(0, j + 1 - LOOK), j + 1)
+            try:
+                found = detect(h[s], l[s], c[s], v[s])
+            except Exception:                        # one odd chart must never stop the site build
+                continue
+            if any(p["status"] == "confirmed" and p["sig"] == "bull" and p["k"] not in DID for p in found):
+                res[j] = 3.0
+        out.iloc[rows, k] = np.where(high_at[rows, k], res, 0.0)
     return out

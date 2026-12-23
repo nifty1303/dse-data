@@ -621,7 +621,9 @@ def build(m, panel, ex, H, market_mood, out_dir, run_kind):
                 "days_top": days_in_top(key, sym), "why": why, "caution": caution,
                 "tag_why": tag_why, "rule_buy": rule_buy, "rule_sell": rule_sell,
                 "tag_since": str(since), "tag_days": n_days, "plan": plan, "retest_down": bool(r.get("retest_failed", False)),
-                "risen": bool(r.get("risen", False)), "rise7": _r(r.get("rise7"), 4)}
+                "risen": bool(r.get("risen", False)), "rise7": _r(r.get("rise7"), 4),
+                "high": bool(r.get("high", False)), "pos2y": _r(r.get("pos2y"), 3),
+                "break": patterns.BREAK_TEXT.get(int(r.get("fresh_break", 0) or 0))}
 
     # Sudden volume: a day's turnover against its average over the previous 7 sessions,
     # leaving out days with no trades (e.g. record dates, when the share doesn't trade).

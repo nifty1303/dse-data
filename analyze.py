@@ -28,7 +28,7 @@ import warnings
 import numpy as np
 import pandas as pd
 
-from analysis import backtest, bottom, expected as E, features, model, pickrank, portfolio, prep, report, scorecard, seasonal, spikes, volport
+from analysis import backtest, bottom, expected as E, features, model, patterns, pickrank, portfolio, prep, report, scorecard, seasonal, spikes, volport
 
 SITE_DATA = "site/data"
 SIGNALS_CSV = "data/signals.csv"
@@ -47,6 +47,10 @@ def log(msg, t0=[time.time()]):
     print(f"[{time.time() - t0[0]:6.1f}s] {msg}", flush=True)
 
 
+HIGH_PENALTY = 0.10      # a Buy priced high in its 2-year range (patterns.HIGH_POS) without a fresh breakout is moved down 0.10 and
+                        # gets no strength or momentum bonus (the user's rule: high entries are discouraged, a real breakout
+                        # - bullish BOS, volume-backed breakout or confirmed bullish pattern - is a different case).
+                        # It keeps its Buy tag. Study in README, "High price".
 RETEST_PENALTY = 0.10   # lead points taken off a Buy's ranking when its breakout retest failed
 CHASE_PENALTY = 0.10    # ... and when it is Chasing today (up 8%+, or 2x+ volume on a 2%+ up day; patterns.chasing_wide)
 STRENGTH_BONUS = 0.10   # lead points added to a Buy's ranking when its price is at or above its usual level (dev2y >= 0):
@@ -100,15 +104,19 @@ def build_table(t, panel_day, goal, flat_avg):
     t["chasing"] = (p["chasing"] == 1) & (t["verdict"] == "Buy")
     t["strong"] = (t["dev2y"].fillna(-1) >= 0) & (t["verdict"] == "Buy")
     t["limit_up"] = (p["uc_hits10"].fillna(0) >= 1) & (t["verdict"] == "Buy")
+    t["pos2y"], t["fresh_break"] = p["pos2y"], p["fresh_break"].fillna(0).astype(int)
+    t["high"] = t["pos2y"].fillna(0) > patterns.HIGH_POS
+    high_nb = t["high"] & (t["fresh_break"] == 0) & (t["verdict"] == "Buy")      # high price, no fresh breakout
+    t["strong"] &= ~high_nb
     t["rank_score"] = (t["tier"] + t["lead"] - RETEST_PENALTY * t["retest_failed"] - CHASE_PENALTY * t["chasing"]
-                       + STRENGTH_BONUS * t["strong"] - LIMITUP_PENALTY * t["limit_up"] + 1e-6 * t["conf"])
+                       + STRENGTH_BONUS * t["strong"] - LIMITUP_PENALTY * t["limit_up"] - HIGH_PENALTY * high_nb + 1e-6 * t["conf"])
     pool = t.index[t["verdict"] == "Buy"]
     pool = t.loc[pool, "rank_score"].sort_values(ascending=False).index[:MOM_POOL]
     if len(pool) > 1:
         q = p.loc[pool, ["ret60", "dist_ma50", "rel_mkt20"]]
         t["mom"] = 0.0
         t.loc[pool, "mom"] = q.rank(pct=True).mean(axis=1).fillna(0)
-        t.loc[pool, "mom"] = t.loc[pool, "mom"].where(~((q["ret60"] >= HOT_RET60) | t.loc[pool, "limit_up"]), 0.0)
+        t.loc[pool, "mom"] = t.loc[pool, "mom"].where(~((q["ret60"] >= HOT_RET60) | t.loc[pool, "limit_up"] | high_nb[pool]), 0.0)
         t["rank_score"] = t["rank_score"] + MOM_WEIGHT * t["mom"]
     t["sell_score"] = (2 - t["tier"]) - t["lead"] + 1e-6 * t["conf"]
     t["rank"] = t["rank_score"].rank(ascending=False, method="first").astype(int)

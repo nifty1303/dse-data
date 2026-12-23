@@ -287,8 +287,10 @@ def build(m):
 
     history_days = c.notna().cumsum()
     W["history_days"] = history_days
-    from .patterns import chasing_wide
+    from .patterns import chasing_wide, fresh_break, range_pos
     W["chasing"] = chasing_wide(c, v).astype(float)      # loud jump today: Buys ranked lower (analyze.CHASE_PENALTY)
+    W["pos2y"] = range_pos(c)                            # high price without a fresh breakout: ranked lower (analyze.HIGH_PENALTY)
+    W["fresh_break"] = fresh_break(h, l, c, v, W["vol_breakout5"], W["pos2y"], BREAK_DAYS)
 
     panel = pd.concat({k: W[k].stack(future_stack=True) for k in FEATURES + INFO_COLS}, axis=1)
     panel.index.names = ["date", "symbol"]
@@ -299,6 +301,7 @@ def build(m):
     return panel, extras
 
 
+BREAK_DAYS = 280    # fresh_break is worked out for the last 280 sessions (covers the unseen test days)
 BRK_DAYS = 20       # breakout: close above the highest close of the previous 20 sessions
 BRK_VOL = 2.0       # on turnover of 2x+ its average over those 20 traded sessions
 BRK_LOC = 0.5       # closing in the upper half of the day's range (buyers held it)
@@ -749,4 +752,4 @@ FEATURES = [f for fs in ANGLES.values() for f in fs]
 MODEL_ANGLES = {a: cols for a, cols in ANGLES.items() if a != "Market mood"}
 MODEL_FEATURES = [f for fs in MODEL_ANGLES.values() for f in fs]
 INFO_COLS = ["spring", "sm_state", "sm_flow", "sm_cmf", "sm_box", "sm_move", "sm_days", "rt_state", "rt_peak_dist", "rt_low_dist", "brk_level_dist", "brk_last_days", "brk_last_dist", "res_top_dist", "sup_dist", "sup_bot_dist", "sup_touches", "ma5_vs_ma10", "off_low10", "rise7", "dd20", "up20", "fair_shift", "stop_basis", "target_basis", "up_room", "down_risk", "leg_days", "leg_move", "up_len", "dn_len", "up_pct", "dn_pct",
-             "n_legs", "regularity", "exit_days", "med_trades", "trend_eff", "uc_hits250", "uc_hits10", "history_days", "chasing"]
+             "n_legs", "regularity", "exit_days", "med_trades", "trend_eff", "uc_hits250", "uc_hits10", "history_days", "chasing", "pos2y", "fresh_break"]

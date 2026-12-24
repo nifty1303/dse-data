@@ -2,7 +2,7 @@
 Morning brief: 3 buys, 3 bottom picks and 3 aggressive picks with buy / sell / stop, as text and an infographic.
 
     python analyze.py && python brief.py [out_dir] [morning | evening | weekly]
-                                       # writes brief.json, brief.md, brief.html, email.html (and brief.png with Node + Playwright)
+                                       # writes brief.json, brief.md, brief.html, email.html (and brief.png, brief.pdf with Node + Playwright)
 
 weekly adds the week's 5 biggest gainers and losers (close vs last week's close, adjusted for bonus shares and dividends;
 company shares trading Tk 0.5 mn+ a day this week) and where the money went.
@@ -27,9 +27,9 @@ CHECKS = ["Check live prices. Skip a share 4–5% above its buy price, or alread
           "You can’t sell for the first two sessions after buying."]
 
 
-def pick(r, sell, note, tag=""):
+def pick(r, sell, note):
     return {"sym": r["sym"], "sector": r["sector"], "buy": r["close"], "sell": round(r["close"] * (1 + sell), 2),
-            "stop": round(r["close"] * (1 - r["s"]["stop_dist"]), 2), "note": note, "tag": tag}
+            "stop": round(r["close"] * (1 - r["s"]["stop_dist"]), 2), "note": note}
 
 
 def build(S, bottom, m):
@@ -68,8 +68,7 @@ def build(S, bottom, m):
         flags = (["Z category"] if st[s]["cat"] == "Z" else []) + (["thinly traded"] if turnover[s] < 5 else []) \
             + ([] if is_buy(s) else [f"tagged {st[s]['s']['verdict']}"])
         low.append(pick(st[s], 0.15, ", ".join(flags) + ". Keep it very small" if flags else
-                        "Buy once it steadies" if r5[s] < 0 else "Pays dividends, cheap on book",
-                        ", ".join(flags) or ("wait until it steadies" if r5[s] < 0 else "")))
+                        "Buy once it steadies" if r5[s] < 0 else "Pays dividends, cheap on book"))
     used |= {p["sym"] for p in low}
 
     hot = [r for r in buys if r["sym"] not in used and r20[r["sym"]] >= 0.10 and off_high[r["sym"]] >= -0.04
@@ -100,7 +99,7 @@ def build(S, bottom, m):
             "flow": {"title": f"{sec}: net money flow, est. (Tk cr)", "days": days},
             "groups": [{"name": "Top buy", "hold": "Up to 1 month", "picks": top}, {"name": "Bottom picks", "hold": "Up to 3 months", "picks": low},
                        {"name": "Aggressive", "hold": "2 weeks, high risk", "picks": fast}],
-            "checks": checks, "mood": f"Market {S['mood']['label'].lower()}, {S['mood']['score']}/100"}
+            "checks": checks}
 
 
 def week(S, m):
@@ -127,51 +126,19 @@ def week_lines(w):
 
 
 def email(b):
-    """The infographic as a mail-safe HTML body (no images to download, almost no prose).
-
-    Gmail strips CSS backgrounds, so every colour block is a table cell with bgcolor."""
+    """The mail body: one plain, fixed-format table. The infographic (brief.pdf, about 20 KB) goes with it as an attachment."""
     e = lambda x: str(x).replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
-    red, grn, ink, coral = "#c93a24", "#0a7a4a", "#0b1020", "#ff9a86"
-    T = '<table width="100%" cellspacing="0" cellpadding="0"'
-    cell = lambda w, bg, x: f'<td width="{w:.0f}%" bgcolor="{bg}" align="center" style="color:#fff;font-size:14px;padding:5px 0"><b>{x}</b></td>'
-
-    day = b["flow"]["days"]
-    k = 60 / max(1, *(abs(v) for _, v in day))
-    box = lambda bg, pad, x: f'{T}><tr><td bgcolor="{bg}" style="padding:{pad}">{x}</td></tr></table>'
-    bar = lambda v, c: f'{T}><tr><td bgcolor="{c}" height="{max(2, abs(v) * k):.0f}" style="font-size:1px;line-height:1px">&nbsp;</td></tr></table>'
-    n = f'width="{100 / len(day):.0f}%" align="center" style="padding:0 3px;font-size:12px;color:#fff"'
-    flow = (f'{T}><tr valign="bottom">' + "".join(f"<td {n}>{'+' + str(v) + bar(v, '#ffffff') if v >= 0 else ''}</td>" for _, v in day)
-            + '</tr><tr valign="top">' + "".join(f"<td {n}>{bar(v, coral) + str(v) if v < 0 else ''}</td>" for _, v in day)
-            + "</tr><tr>" + "".join(f"<td {n}>{e(d)}</td>" for d, _ in day) + "</tr></table>")
-    o = [f'<div style="max-width:600px;margin:auto;font-family:Arial,sans-serif;color:{ink}">',
-         box("#1240e0", "20px 16px", f'<div style="color:#fff;font-size:26px;line-height:1.15"><b>{e(b["title"])}</b></div>'
-             f'<div style="color:#fff;font-size:14px;margin:8px 0 14px">{e(b["asof"])} close, Tk. {e(b["mood"])}</div><div style="color:#fff;font-size:13px;margin-bottom:6px"><b>{e(b["flow"]["title"])}</b></div>{flow}')]
-    band = lambda t, r, bg: f'{T}><tr><td bgcolor="{bg}" style="padding:16px 16px 6px">{T}><tr><td style="font-size:20px"><b>{e(t)}</b></td><td align="right" style="font-size:13px;color:#3c4668">{e(r)}</td></tr></table>'
+    td = lambda x, a="right", c="": f'<td align="{a}" style="padding:5px 14px 5px 0{c}">{x}</td>'
+    row = lambda *c: "<tr>" + td(f"<b>{e(c[0])}</b>", "left") + "".join(td(x) for x in c[1:]) + "</tr>"
+    head = lambda *c: "<tr>" + td(f"<b>{e(c[0])}</b>", "left", ";padding-top:18px;font-size:18px") + "".join(td(x, c=";padding-top:18px;color:#555555") for x in c[1:]) + "</tr>"
+    T = '<table cellspacing="0" cellpadding="0" style="font-size:16px">'
+    o = [f'<div style="font-family:Arial,sans-serif;font-size:16px;color:#111111"><div>DSE, {e(b["asof"])} close (Tk)</div>']
     if b.get("week"):
-        w = b["week"]
-        big = max(abs(r["chg"]) for r in w["gainers"] + w["losers"])
-        for t, key, c, bg in (("Top 5 gainers this week", "gainers", grn, "#ffffff"), ("Top 5 losers this week", "losers", red, "#eef2ff")):
-            o.append(band(t, f"Average share {w['avg']:+.1%}", bg))
-            for r in w[key]:
-                x = max(4, abs(r["chg"]) / big * 48)
-                o.append(f'{T} style="margin:7px 0"><tr><td width="36%" style="font-size:14px"><b>{e(r["sym"])}</b></td><td width="{x:.0f}%" bgcolor="{c}" height="20"></td>'
-                         f'<td style="padding-left:6px;font-size:14px;color:{c}"><b>{r["chg"]:+.1%}</b></td></tr></table>')
-            o.append("</td></tr></table>")
-    picks = [p for g in b["groups"] for p in g["picks"]]
-    down = max([1 - p["stop"] / p["buy"] for p in picks] + [0.1])
-    up = max([p["sell"] / p["buy"] - 1 for p in picks] + [0.1])
-    unit = 83 / (down + up)                                  # one % scale for every bar; the Buy cell takes the other 17%
-    for i, g in enumerate(b["groups"]):
-        o.append(band(g["name"], g["hold"], "#eef2ff" if i % 2 else "#ffffff"))
-        for p in g["picks"]:
-            d, u = (1 - p["stop"] / p["buy"]) * unit, (p["sell"] / p["buy"] - 1) * unit
-            l, r = down * unit - d, up * unit - u
-            pad = lambda w: f'<td width="{w:.0f}%"></td>' if w >= 0.5 else ""
-            o.append(f'<div style="font-size:16px;margin:12px 0 4px"><b>{e(p["sym"])}</b> <span style="font-size:12px;color:#3c4668">{e(p["tag"])}</span></div>'
-                     f'{T}><tr>{pad(l)}{cell(d, red, format(p["stop"], ".1f"))}{cell(17, ink, format(p["buy"], ".1f"))}{cell(u, grn, format(p["sell"], ".1f"))}{pad(r)}</tr></table>')
-        o.append('<div style="font-size:13px">None today</div></td></tr></table>' if not g["picks"] else '<div style="height:8px"></div></td></tr></table>')
-    key = lambda c, x: f'<td bgcolor="{c}" align="center" style="color:#fff;font-size:13px;padding:5px 0"><b>{x}</b></td>'
-    o.append(f'{T}><tr>{key(red, "Stop loss")}{key(ink, "Buy")}{key(grn, "Sell")}</tr></table><div style="font-size:12px;color:#3c4668;padding:8px 16px">Model odds, not guarantees.</div></div>')
+        o.append(T + "".join(head(t, "Now", "Week") + "".join(row(r["sym"], f"{r['to']:.1f}", f"{r['chg']:+.1%}") for r in b["week"][k])
+                             for t, k in (("Top 5 gainers", "gainers"), ("Top 5 losers", "losers"))) + "</table>")
+    o.append(T + "".join(head(g["name"], "Buy", "Sell", "Stop") + ("".join(row(p["sym"], *(f"{p[k]:.1f}" for k in ("buy", "sell", "stop"))) for p in g["picks"])
+                                                                  or row("None today")) for g in b["groups"]) + "</table>")
+    o.append('<div style="margin-top:16px;color:#555555;font-size:14px">Infographic attached. Model odds, not guarantees.</div></div>')
     return "".join(o)
 
 
@@ -191,7 +158,21 @@ def text(b):
 SHOT = """const {chromium}=require('playwright');(async()=>{const b=await chromium.launch();
 const p=await b.newPage({viewport:{width:1080,height:1000},deviceScaleFactor:2});let err;p.on('pageerror',e=>err=e);
 await p.goto('file://'+process.argv[1]);await p.evaluate(()=>document.fonts.ready);await p.screenshot({path:process.argv[2],fullPage:true});
+const h=await p.evaluate(()=>document.documentElement.scrollHeight);await p.pdf({path:process.argv[3],width:'1080px',height:h+1+'px',printBackground:true,tagged:false,outline:false});
 await b.close();if(err)throw err})().catch(e=>{console.error(e.message);process.exit(1)})"""
+
+
+def shrink(path):
+    """Repack the PDF (about 10% smaller), so it stays light enough to attach. Optional: needs pymupdf."""
+    try:
+        import pymupdf
+    except ImportError:
+        return
+    f = pymupdf.open(path)
+    f.set_metadata({})
+    data = f.tobytes(garbage=4, deflate=True, clean=True, use_objstms=1)
+    f.close()
+    open(path, "wb").write(data)
 
 
 def main():
@@ -205,13 +186,14 @@ def main():
     if kind == "weekly":
         b["week"] = week(S, m)
         b["title"] = "DSE week, and " + b["title"].replace("DSE picks", "picks for next week")
-    html = open("analysis/brief_template.html").read().replace("__DATA__", json.dumps(b).replace("<", "\\u003c"))
+    html = open("analysis/brief_template.html").read().replace("__FONTS__", "file://" + os.path.abspath("analysis/fonts")).replace("__DATA__", json.dumps(b).replace("<", "\\u003c"))
     for name, body in (("brief.json", json.dumps(b, indent=1)), ("brief.md", text(b)), ("brief.html", html), ("email.html", email(b))):
         open(f"{out}/{name}", "w").write(body)
     print(text(b))
     try:
-        subprocess.run(["node", "-e", SHOT, f"{out}/brief.html", f"{out}/brief.png"], check=True, timeout=90)
-        print(f"Infographic: {out}/brief.png")
+        subprocess.run(["node", "-e", SHOT, f"{out}/brief.html", f"{out}/brief.png", f"{out}/brief.pdf"], check=True, timeout=90)
+        shrink(f"{out}/brief.pdf")
+        print(f"Infographic: {out}/brief.png and brief.pdf")
     except (OSError, subprocess.SubprocessError) as e:
         print(f"No infographic (text only): {e}")
 

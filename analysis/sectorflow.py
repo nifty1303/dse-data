@@ -123,6 +123,68 @@ def build(m):
     return out
 
 
+# ---- sector money warnings (rank Buys lower: analyze.SECTOR_PENALTY; not a model input)
+OUT_NET = -0.08                 # weak sector: net flow at or below -8% of turnover this week (5 sessions) ...
+SHORT, LONG = 5, 15             # ... and no better than zero over 15 sessions, lagging the average share over both
+RUN_NET, RUN_REL = 0.08, 0.03   # run-up the day before the exit: 15-session net flow +8%+ of turnover, 3%+ ahead of the average share
+CROWD_X, CROWD_BASE = 1.3, 60   # ... and crowded: its 5-session share of market turnover 1.3x+ its 60-session norm
+EXIT_NET = -0.30                # exit day: net flow -30% of the day's turnover or worse, and the sector falls
+EXIT_KEEP = 3                   # an exit counts for this many sessions
+EXIT_MIN = 10                   # exits are read only for sectors with this many shares
+WARN_TEXT = {1: "weak", 2: "exit"}
+
+
+def warnings(m):
+    """
+    Money leaving a share's sector, known on the day, as a dates x symbols table: 0 nothing, 1 weak sector,
+    2 money leaving after a crowded run-up (wins over 1).
+    - Weak: the rest of the sector (without the share itself, so one big name can't flag itself) is losing
+      money this week and not gaining over 3 weeks, and lags the average share over both.
+    - Exit: money had poured in for 3 weeks, the sector beat the market and took an unusual share of all
+      turnover, then a day came when it rushed out and the sector fell.
+    """
+    syms = m.info.index[m.info["is_equity"]]
+    sector = m.info.loc[syms, "sector"]
+    c = m.close[syms]
+    ret = c.pct_change(fill_method=None)
+    val = m.value[syms].where(m.traded[syms], 0.0).fillna(0.0)
+    signed = val * np.sign(ret).fillna(0.0)
+
+    def rest(x):                                                # sector total without the share itself
+        return x.T.groupby(sector).transform("sum").T - x
+
+    def reading(n):
+        net = rest(signed.rolling(n).sum()) / rest(val.rolling(n).sum()).replace(0, np.nan)
+        r = c / c.shift(n) - 1
+        avg = rest(r.fillna(0.0)) / rest(r.notna().astype(float)).replace(0, np.nan)
+        return net, avg.sub(r.mean(axis=1), axis=0)
+
+    net_s, rel_s = reading(SHORT)
+    net_l, rel_l = reading(LONG)
+    weak = (net_s <= OUT_NET) & (rel_s < 0) & (net_l <= 0) & (rel_l < 0)
+
+    to, net = val.T.groupby(sector).sum().T, signed.T.groupby(sector).sum().T
+    sret, mret = ret.T.groupby(sector).mean().T, ret.mean(axis=1)
+    grow = lambda x: (1 + x.fillna(0.0)).rolling(LONG).apply(np.prod, raw=True)
+    share = to.div(val.sum(axis=1), axis=0)
+    runup = ((net.rolling(LONG).sum() / to.rolling(LONG).sum() >= RUN_NET)
+             & (grow(sret).sub(grow(mret), axis=0) >= RUN_REL)
+             & (share.rolling(SHORT).mean() / share.rolling(CROWD_BASE).mean() >= CROWD_X))
+    out_day = runup.shift(1, fill_value=False) & (net / to <= EXIT_NET) & (sret < 0)
+    small = sector.value_counts()
+    out_day[[s for s in out_day if small[s] < EXIT_MIN or s in ("Unknown", "Mutual Funds")]] = False
+    recent = out_day.astype(float).rolling(EXIT_KEEP, min_periods=1).max() > 0
+
+    out = pd.DataFrame(0, index=c.index, columns=m.symbols)
+    out[syms] = weak.astype(int).values
+    for s in syms:
+        if sector[s] == "Unknown":
+            out[s] = 0
+        else:
+            out[s] = out[s].mask(recent[sector[s]], 2)
+    return out
+
+
 SURGE_X, SURGE_NET = 2.0, 0.30     # one session: turnover vs the sector's own last-40-session average, and net % of turnover
 SURGE_MAX = 20
 

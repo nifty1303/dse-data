@@ -339,7 +339,20 @@
     return [h("span", { class: "entryflag chase", title: `Up ${spct(s.rise7, 0)} over the last 7 sessions: not bought right after a big run-up, as such shares often slip back` },
       `⚠ Up ${spct(s.rise7, 0)} in 7 sessions · not a Buy`), " ", highFlag(r)];
   }
+  // Money leaving the sector (sectorflow.warnings, backtested): such Buys are ranked lower
+  function sectorFlag(r) {
+    const s = r.s, w = s && s.sector_warn;
+    if (!w) return null;
+    const low = s.verdict === "Buy" ? " · ranked lower" : "";
+    return w === "exit"
+      ? h("span", { class: "entryflag chase", title: `${r.sector}: money had poured in for weeks, then rushed out in the last 3 sessions and the sector fell. A caution: some sectors recover from this, others keep sliding.` }, "⚠ Money leaving sector" + low)
+      : h("span", { class: "entryflag chase", title: `${r.sector}: losing money and lagging the market over both the last week and the last 3 weeks. Past Buys in such sectors did about 2% worse over a month than other Buys.` }, "⚠ Weak sector" + low);
+  }
   function entryFlag(r) {
+    const w = sectorFlag(r), f = signalFlag(r);
+    return w && f ? [w, " ", f] : w || f;
+  }
+  function signalFlag(r) {
     const e = r.entry, v = r.s && r.s.verdict;
     if (!e || e.lab !== "chasing") return risenFlag(r);
     return [h("span", { class: "entryflag chase", title: e.text }, v === "Buy" ? "⚠ Chasing · ranked lower" : "⚠ Chasing"), " ", risenFlag(r)];
@@ -1807,7 +1820,7 @@
         h("li", null, h("b", null, "Why it matters: "), "on unseen days, shares with a +15 lead that were below their usual level did better per trade on the 1-month plan (about +1.4%) than those above it (about +0.9%). But among the strongest leads it flips: the top 10 by lead did best when the price was already above its usual level (strength), so a +30 lead is a Buy at any price, and Buys at or above their usual level rank 0.10 higher. On unseen days (Nov 2025 – Nov 2026) this lifted the top 10 from about +1.3% to +3.5% a month over 20 sessions (10 of 13 months up instead of 8) and cut stops from 37% to 32%."),
         h("li", null, h("b", null, "Honest check: "), "on unseen days, Buys reached their take-profit first about 60% of the time and hit their stop first about 17% (a random share: about 51% and 26%), about +1.8% per trade. Sells hit their stop first 29% of the time and made only about +0.6% per trade. Commission is not counted."),
         h("li", null, h("b", null, "Confidence (0–100): "), "history, liquidity, cycle regularity and how clear-cut the odds are. Junk shares are scaled down by a quarter, dead ones by half."),
-        h("li", null, h("b", null, "Ranking: "), "Buys first, then Neutral, each ordered by lead; a Buy whose breakout retest failed or that is Chasing is moved down 0.10, a Buy at or above its usual level up 0.10, and the day's 20 best Buys get up to +0.20 for momentum (60-day return, distance above the 50-day average, and the last month vs the market, ranked among those 20), except shares already up 40%+ over 60 days or with a limit-up day in the last 10 sessions, which rank on their lead alone because they fell 10%+ within the month about twice as often as other Buys since June 2026; a limit-up Buy is also moved down 0.10. A Buy priced above 70% of its 2-year range is moved down 0.10 and gets no bonus, unless it has a fresh breakout: a bullish BOS in the last 5 sessions within 5% of the broken level, a volume-backed breakout still holding, or a confirmed bullish chart pattern. On unseen days (Nov 2025 – Dec 2026) this took the Top 3 (held a month) from about +2.0% to +4.4% per lot, and the Portfolio page's best-price Top 3 from +9.3% to +11.5%. No per-sector limit: the Top list is the ranking itself. A second order for the Buys, from a model trained on how much past Buys really made, is saved every day and compared with this one on the Live record page; it does not change the pick pages.")),
+        h("li", null, h("b", null, "Ranking: "), "Buys first, then Neutral, each ordered by lead; a Buy whose breakout retest failed or that is Chasing is moved down 0.10, a Buy at or above its usual level up 0.10, and the day's 20 best Buys get up to +0.20 for momentum (60-day return, distance above the 50-day average, and the last month vs the market, ranked among those 20), except shares already up 40%+ over 60 days or with a limit-up day in the last 10 sessions, which rank on their lead alone because they fell 10%+ within the month about twice as often as other Buys since June 2026; a limit-up Buy is also moved down 0.10. A Buy priced above 70% of its 2-year range is moved down 0.10 and gets no bonus, unless it has a fresh breakout: a bullish BOS in the last 5 sessions within 5% of the broken level, a volume-backed breakout still holding, or a confirmed bullish chart pattern. A Buy is also moved down 0.10 when money is leaving its sector: a weak sector (losing money and lagging the market over both 1 and 3 weeks), or money rushing out in the last 3 sessions after a crowded run-up. On unseen days (Nov 2025 – Dec 2026) this took the Top 3 (held a month) from about +2.0% to +4.4% per lot, and the Portfolio page's best-price Top 3 from +9.3% to +11.5%. No per-sector limit: the Top list is the ranking itself. A second order for the Buys, from a model trained on how much past Buys really made, is saved every day and compared with this one on the Live record page; it does not change the pick pages.")),
       h("h2", null, "Trade plans"),
       h("ul", null,
         h("li", null, h("b", null, "Buy zone: "), "from about one normal day's move below today's price to half a day's move above it. Buying above the zone is chasing."),
@@ -1934,7 +1947,7 @@
         h("div", { class: "card decision" },
           h("div", { class: "dh" }, h("div", null, h("h3", null, `Next month · until ${SELLBY()}`), h("div", { class: "small muted" }, `Take-profit ${spct(o.target_dist)} · stop ${spct(-o.stop_dist)} · up to 20 trading days`)), badge(o.verdict)),
           expBlock(o, d),
-          d.entry && entryFlag(d) ? h("div", { class: "small entryline " + d.entry.lab }, entryFlag(d), " ", d.entry.text) : null,
+          d.entry && signalFlag(d) ? h("div", { class: "small entryline " + d.entry.lab }, signalFlag(d), " ", d.entry.text) : null,
           h("div", null, phaseChip(o)), h("div", { class: "journey" }, o.journey),
           bs(o, true),
           h("div", { style: "display:flex;gap:22px;flex-wrap:wrap" }, moveStat(o), confStat(o), stat("rank", `${o.rank} / ${S.summary.universe}`))),

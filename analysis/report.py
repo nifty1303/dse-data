@@ -623,6 +623,7 @@ def build(m, panel, ex, H, market_mood, out_dir, run_kind):
                 "tag_since": str(since), "tag_days": n_days, "plan": plan, "retest_down": bool(r.get("retest_failed", False)),
                 "risen": bool(r.get("risen", False)), "rise7": _r(r.get("rise7"), 4),
                 "high": bool(r.get("high", False)), "pos2y": _r(r.get("pos2y"), 3),
+                "sector_warn": sectorflow.WARN_TEXT.get(int(r.get("sector_warn", 0) or 0)),
                 "break": patterns.BREAK_TEXT.get(int(r.get("fresh_break", 0) or 0))}
 
     # Sudden volume: a day's turnover against its average over the previous 7 sessions,

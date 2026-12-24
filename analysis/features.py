@@ -291,6 +291,8 @@ def build(m):
     W["chasing"] = chasing_wide(c, v).astype(float)      # loud jump today: Buys ranked lower (analyze.CHASE_PENALTY)
     W["pos2y"] = range_pos(c)                            # high price without a fresh breakout: ranked lower (analyze.HIGH_PENALTY)
     W["fresh_break"] = fresh_break(h, l, c, v, W["vol_breakout5"], W["pos2y"], BREAK_DAYS)
+    from .sectorflow import warnings as sector_warnings
+    W["sector_warn"] = sector_warnings(m).astype(float)  # money leaving the sector: Buys ranked lower (analyze.SECTOR_PENALTY)
 
     panel = pd.concat({k: W[k].stack(future_stack=True) for k in FEATURES + INFO_COLS}, axis=1)
     panel.index.names = ["date", "symbol"]
@@ -752,4 +754,4 @@ FEATURES = [f for fs in ANGLES.values() for f in fs]
 MODEL_ANGLES = {a: cols for a, cols in ANGLES.items() if a != "Market mood"}
 MODEL_FEATURES = [f for fs in MODEL_ANGLES.values() for f in fs]
 INFO_COLS = ["spring", "sm_state", "sm_flow", "sm_cmf", "sm_box", "sm_move", "sm_days", "rt_state", "rt_peak_dist", "rt_low_dist", "brk_level_dist", "brk_last_days", "brk_last_dist", "res_top_dist", "sup_dist", "sup_bot_dist", "sup_touches", "ma5_vs_ma10", "off_low10", "rise7", "dd20", "up20", "fair_shift", "stop_basis", "target_basis", "up_room", "down_risk", "leg_days", "leg_move", "up_len", "dn_len", "up_pct", "dn_pct",
-             "n_legs", "regularity", "exit_days", "med_trades", "trend_eff", "uc_hits250", "uc_hits10", "history_days", "chasing", "pos2y", "fresh_break"]
+             "n_legs", "regularity", "exit_days", "med_trades", "trend_eff", "uc_hits250", "uc_hits10", "history_days", "chasing", "pos2y", "fresh_break", "sector_warn"]

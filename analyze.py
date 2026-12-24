@@ -70,6 +70,11 @@ LIMITUP_PENALTY = 0.10  # a Buy with a limit-up day (+9.5%+) in the last 10 sess
                         # Study on unseen days, top-20 Buys held 20 sessions: such Buys fell 10%+ within the month 28% of the
                         # time vs 15% (since Jun 2026: 36% vs 21%). Top 3 a day: full year +4.0% vs +3.7%, since Jun 2026
                         # +2.8% vs +2.5%, since Sep 2026 +2.0% vs +1.3%, with fewer 10%+ dips in each period.
+SECTOR_PENALTY = 0.10   # a Buy whose sector is weak (losing money and lagging over both 1 and 3 weeks) or saw money rush out after
+                        # a crowded run-up in the last 3 sessions (sectorflow.warnings) is moved down 0.10, after the momentum bonus.
+                        # Study on unseen days (Nov 2025-Nov 2026), 20 sessions, vs other Buys of the same day: weak sector -2.0%
+                        # (-1.1% / -2.9% by half); exit: -0.8% on the exit day itself but no lasting gap over the 3 sessions, so
+                        # that part is a caution, not a proven edge. Top 3 +4.4% vs +4.2%, Top 10 unchanged at +3.5%.
 
 
 def build_table(t, panel_day, goal, flat_avg):
@@ -118,6 +123,8 @@ def build_table(t, panel_day, goal, flat_avg):
         t.loc[pool, "mom"] = q.rank(pct=True).mean(axis=1).fillna(0)
         t.loc[pool, "mom"] = t.loc[pool, "mom"].where(~((q["ret60"] >= HOT_RET60) | t.loc[pool, "limit_up"] | high_nb[pool]), 0.0)
         t["rank_score"] = t["rank_score"] + MOM_WEIGHT * t["mom"]
+    t["sector_warn"] = p["sector_warn"].fillna(0).astype(int)
+    t["rank_score"] = t["rank_score"] - SECTOR_PENALTY * ((t["sector_warn"] > 0) & (t["verdict"] == "Buy"))
     t["sell_score"] = (2 - t["tier"]) - t["lead"] + 1e-6 * t["conf"]
     t["rank"] = t["rank_score"].rank(ascending=False, method="first").astype(int)
     for k in pickrank.PANEL_COLS:                                                # inputs of the Buy-list order

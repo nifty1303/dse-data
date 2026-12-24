@@ -27,9 +27,9 @@ CHECKS = ["Check live prices. Skip a share 4–5% above its buy price, or alread
           "You can’t sell for the first two sessions after buying."]
 
 
-def pick(r, sell, note):
+def pick(r, sell, note, tag=""):
     return {"sym": r["sym"], "sector": r["sector"], "buy": r["close"], "sell": round(r["close"] * (1 + sell), 2),
-            "stop": round(r["close"] * (1 - r["s"]["stop_dist"]), 2), "note": note}
+            "stop": round(r["close"] * (1 - r["s"]["stop_dist"]), 2), "note": note, "tag": tag}
 
 
 def build(S, bottom, m):
@@ -68,7 +68,8 @@ def build(S, bottom, m):
         flags = (["Z category"] if st[s]["cat"] == "Z" else []) + (["thinly traded"] if turnover[s] < 5 else []) \
             + ([] if is_buy(s) else [f"tagged {st[s]['s']['verdict']}"])
         low.append(pick(st[s], 0.15, ", ".join(flags) + ". Keep it very small" if flags else
-                        "Buy once it steadies" if r5[s] < 0 else "Pays dividends, cheap on book"))
+                        "Buy once it steadies" if r5[s] < 0 else "Pays dividends, cheap on book",
+                        ", ".join(flags) or ("wait until it steadies" if r5[s] < 0 else "")))
     used |= {p["sym"] for p in low}
 
     hot = [r for r in buys if r["sym"] not in used and r20[r["sym"]] >= 0.10 and off_high[r["sym"]] >= -0.04
@@ -99,7 +100,7 @@ def build(S, bottom, m):
             "flow": {"title": f"{sec}: net money flow, est. (Tk cr)", "days": days},
             "groups": [{"name": "Top buy", "hold": "Up to 1 month", "picks": top}, {"name": "Bottom picks", "hold": "Up to 3 months", "picks": low},
                        {"name": "Aggressive", "hold": "2 weeks, high risk", "picks": fast}],
-            "checks": checks}
+            "checks": checks, "mood": f"Market {S['mood']['label'].lower()}, {S['mood']['score']}/100"}
 
 
 def week(S, m):
@@ -126,29 +127,48 @@ def week_lines(w):
 
 
 def email(b):
-    """The brief as a small, mail-safe HTML body (tables and inline styles only)."""
+    """The infographic as a mail-safe HTML body (tables and inline styles, no images to download, almost no prose)."""
     e = lambda x: str(x).replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
-    td = lambda x, c="", w="": f'<td style="padding:8px 6px;border-top:1px solid #d5dcf5{";color:" + c if c else ""}{w}">{x}</td>'
-    head = lambda cols: '<tr style="text-align:left;color:#3c4668;font-size:13px">' + "".join(f'<th style="padding:4px 6px">{c}</th>' for c in cols) + "</tr>"
-    red, grn = "#b72d19", "#08683f"
-    h2 = lambda t, s="": f'<h2 style="font-size:20px;margin:24px 0 6px">{e(t)}' + (f' <span style="font-size:14px;font-weight:400;color:#3c4668">{e(s)}</span>' if s else "") + "</h2>"
-    tbl = '<table width="100%" cellspacing="0" style="border-collapse:collapse;font-size:15px">'
-    o = ['<div style="max-width:600px;margin:auto;font-family:Arial,sans-serif;color:#0b1020;line-height:1.4">',
-         f'<div style="background:#1240e0;color:#ffffff;padding:22px 20px"><h1 style="font-size:26px;line-height:1.15;margin:0 0 8px">{e(b["title"])}</h1>{"<br>".join(map(e, b["sub"]))}</div><div style="padding:0 12px">']
+    red, grn, ink, coral = "#c93a24", "#0a7a4a", "#0b1020", "#ff9a86"
+    T = '<table width="100%" cellspacing="0" cellpadding="0"'
+    cell = lambda w, bg, x: f'<td width="{w:.0f}%" bgcolor="{bg}" align="center" style="color:#fff;font-size:14px;padding:5px 0"><b>{x}</b></td>'
+
+    day = b["flow"]["days"]
+    k = 60 / max(1, *(abs(v) for _, v in day))
+    bar = lambda v, c: f'<div style="height:{max(2, abs(v) * k):.0f}px;background:{c}"></div>'
+    n = f'width="{100 / len(day):.0f}%" align="center" style="padding:0 3px;font-size:12px;color:#fff"'
+    flow = (f'{T}><tr valign="bottom">' + "".join(f"<td {n}>{'+' + str(v) + bar(v, '#fff') if v >= 0 else ''}</td>" for _, v in day)
+            + '</tr><tr valign="top">' + "".join(f"<td {n}>{bar(v, coral) + str(v) if v < 0 else ''}</td>" for _, v in day)
+            + "</tr><tr>" + "".join(f"<td {n}>{e(d)}</td>" for d, _ in day) + "</tr></table>")
+    o = [f'<div style="max-width:600px;margin:auto;font-family:Arial,sans-serif;color:{ink};background:#fff">',
+         f'<div style="background:#1240e0;color:#fff;padding:20px 16px"><div style="font-size:26px;line-height:1.15"><b>{e(b["title"])}</b></div>',
+         f'<div style="font-size:14px;margin:8px 0 14px">{e(b["asof"])} close, Tk. {e(b["mood"])}</div><div style="font-size:13px;margin-bottom:6px"><b>{e(b["flow"]["title"])}</b></div>{flow}</div>']
+    band = lambda t, r, bg: f'<div style="background:{bg};padding:16px 16px 6px">{T}><tr><td style="font-size:20px"><b>{e(t)}</b></td><td align="right" style="font-size:13px;color:#3c4668">{e(r)}</td></tr></table>'
     if b.get("week"):
-        o.append(h2("This week") + "".join(f'<p style="margin:4px 0">{e(x)}</p>' for x in week_lines(b["week"])))
-        for t, k, c in (("Top 5 gainers", "gainers", grn), ("Top 5 losers", "losers", red)):
-            o.append(h2(t) + tbl + head(["Share", "Last week", "Now", "Change"]) + "".join(
-                f'<tr>{td("<b>" + e(r["sym"]) + "</b><br><small>" + e(r["sector"]) + "</small>")}{td(format(r["from"], ".1f"))}{td(format(r["to"], ".1f"))}{td("<b>" + format(r["chg"], "+.1%") + "</b>", c)}</tr>' for r in b["week"][k]) + "</table>")
-    for g in b["groups"]:
-        o.append(h2(g["name"], g["hold"]))
-        o.append(tbl + head(["Share", "Buy", "Sell", "Stop loss"]) + "".join(
-            f'<tr>{td("<b>" + e(p["sym"]) + "</b><br><small>" + e(p["note"]) + "</small>", w=";width:46%")}{td("<b>" + format(p["buy"], ".1f") + "</b>")}'
-            f'{td("<b>" + format(p["sell"], ".1f") + "</b><br><small>" + format(p["sell"] / p["buy"] - 1, "+.0%") + "</small>", grn)}'
-            f'{td("<b>" + format(p["stop"], ".1f") + "</b><br><small>" + format(p["stop"] / p["buy"] - 1, "+.0%") + "</small>", red)}</tr>' for p in g["picks"]) + "</table>"
-            if g["picks"] else "<p>No share passed the rules.</p>")
-    o.append(h2("Before you buy") + "<ul>" + "".join(f"<li>{e(c)}</li>" for c in b["checks"]) + "</ul>")
-    o.append('<p style="font-size:13px;color:#3c4668">Model-based odds, not guarantees or financial advice. Commission not included.</p></div></div>')
+        w = b["week"]
+        big = max(abs(r["chg"]) for r in w["gainers"] + w["losers"])
+        for t, key, c, bg in (("Top 5 gainers this week", "gainers", grn, "#fff"), ("Top 5 losers this week", "losers", red, "#eef2ff")):
+            o.append(band(t, f"Average share {w['avg']:+.1%}", bg))
+            for r in w[key]:
+                x = max(4, abs(r["chg"]) / big * 48)
+                o.append(f'{T} style="margin:7px 0"><tr><td width="36%" style="font-size:14px"><b>{e(r["sym"])}</b></td><td width="{x:.0f}%" bgcolor="{c}" height="20"></td>'
+                         f'<td style="padding-left:6px;font-size:14px;color:{c}"><b>{r["chg"]:+.1%}</b></td></tr></table>')
+            o.append("</div>")
+    picks = [p for g in b["groups"] for p in g["picks"]]
+    down = max([1 - p["stop"] / p["buy"] for p in picks] + [0.1])
+    up = max([p["sell"] / p["buy"] - 1 for p in picks] + [0.1])
+    unit = 83 / (down + up)                                  # one % scale for every bar; the Buy cell takes the other 17%
+    for i, g in enumerate(b["groups"]):
+        o.append(band(g["name"], g["hold"], "#eef2ff" if i % 2 else "#fff"))
+        for p in g["picks"]:
+            d, u = (1 - p["stop"] / p["buy"]) * unit, (p["sell"] / p["buy"] - 1) * unit
+            l, r = down * unit - d, up * unit - u
+            pad = lambda w: f'<td width="{w:.0f}%"></td>' if w >= 0.5 else ""
+            o.append(f'<div style="font-size:16px;margin:12px 0 4px"><b>{e(p["sym"])}</b> <span style="font-size:12px;color:#3c4668">{e(p["tag"])}</span></div>'
+                     f'{T}><tr>{pad(l)}{cell(d, red, format(p["stop"], ".1f"))}{cell(17, ink, format(p["buy"], ".1f"))}{cell(u, grn, format(p["sell"], ".1f"))}{pad(r)}</tr></table>')
+        o.append('<div style="font-size:13px">None today</div></div>' if not g["picks"] else '<div style="height:8px"></div></div>')
+    o.append(f'<div style="background:{ink};color:#fff;padding:12px 16px;font-size:13px"><span style="color:{coral}">&#9632;</span> Stop loss &nbsp; &#9633; Buy &nbsp; <span style="color:#4fd39a">&#9632;</span> Sell'
+             '<br>Model odds, not guarantees.</div></div>')
     return "".join(o)
 
 
@@ -181,7 +201,7 @@ def main():
     b["kind"] = kind
     if kind == "weekly":
         b["week"] = week(S, m)
-        b["title"] = "DSE week in review, and " + b["title"].replace("DSE picks", "picks for next week")
+        b["title"] = "DSE week, and " + b["title"].replace("DSE picks", "picks for next week")
     html = open("analysis/brief_template.html").read().replace("__DATA__", json.dumps(b).replace("<", "\\u003c"))
     for name, body in (("brief.json", json.dumps(b, indent=1)), ("brief.md", text(b)), ("brief.html", html), ("email.html", email(b))):
         open(f"{out}/{name}", "w").write(body)

@@ -127,7 +127,9 @@ def week_lines(w):
 
 
 def email(b):
-    """The infographic as a mail-safe HTML body (tables and inline styles, no images to download, almost no prose)."""
+    """The infographic as a mail-safe HTML body (no images to download, almost no prose).
+
+    Gmail strips CSS backgrounds, so every colour block is a table cell with bgcolor."""
     e = lambda x: str(x).replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
     red, grn, ink, coral = "#c93a24", "#0a7a4a", "#0b1020", "#ff9a86"
     T = '<table width="100%" cellspacing="0" cellpadding="0"'
@@ -135,40 +137,41 @@ def email(b):
 
     day = b["flow"]["days"]
     k = 60 / max(1, *(abs(v) for _, v in day))
-    bar = lambda v, c: f'<div style="height:{max(2, abs(v) * k):.0f}px;background:{c}"></div>'
+    box = lambda bg, pad, x: f'{T}><tr><td bgcolor="{bg}" style="padding:{pad}">{x}</td></tr></table>'
+    bar = lambda v, c: f'{T}><tr><td bgcolor="{c}" height="{max(2, abs(v) * k):.0f}" style="font-size:1px;line-height:1px">&nbsp;</td></tr></table>'
     n = f'width="{100 / len(day):.0f}%" align="center" style="padding:0 3px;font-size:12px;color:#fff"'
-    flow = (f'{T}><tr valign="bottom">' + "".join(f"<td {n}>{'+' + str(v) + bar(v, '#fff') if v >= 0 else ''}</td>" for _, v in day)
+    flow = (f'{T}><tr valign="bottom">' + "".join(f"<td {n}>{'+' + str(v) + bar(v, '#ffffff') if v >= 0 else ''}</td>" for _, v in day)
             + '</tr><tr valign="top">' + "".join(f"<td {n}>{bar(v, coral) + str(v) if v < 0 else ''}</td>" for _, v in day)
             + "</tr><tr>" + "".join(f"<td {n}>{e(d)}</td>" for d, _ in day) + "</tr></table>")
-    o = [f'<div style="max-width:600px;margin:auto;font-family:Arial,sans-serif;color:{ink};background:#fff">',
-         f'<div style="background:#1240e0;color:#fff;padding:20px 16px"><div style="font-size:26px;line-height:1.15"><b>{e(b["title"])}</b></div>',
-         f'<div style="font-size:14px;margin:8px 0 14px">{e(b["asof"])} close, Tk. {e(b["mood"])}</div><div style="font-size:13px;margin-bottom:6px"><b>{e(b["flow"]["title"])}</b></div>{flow}</div>']
-    band = lambda t, r, bg: f'<div style="background:{bg};padding:16px 16px 6px">{T}><tr><td style="font-size:20px"><b>{e(t)}</b></td><td align="right" style="font-size:13px;color:#3c4668">{e(r)}</td></tr></table>'
+    o = [f'<div style="max-width:600px;margin:auto;font-family:Arial,sans-serif;color:{ink}">',
+         box("#1240e0", "20px 16px", f'<div style="color:#fff;font-size:26px;line-height:1.15"><b>{e(b["title"])}</b></div>'
+             f'<div style="color:#fff;font-size:14px;margin:8px 0 14px">{e(b["asof"])} close, Tk. {e(b["mood"])}</div><div style="color:#fff;font-size:13px;margin-bottom:6px"><b>{e(b["flow"]["title"])}</b></div>{flow}')]
+    band = lambda t, r, bg: f'{T}><tr><td bgcolor="{bg}" style="padding:16px 16px 6px">{T}><tr><td style="font-size:20px"><b>{e(t)}</b></td><td align="right" style="font-size:13px;color:#3c4668">{e(r)}</td></tr></table>'
     if b.get("week"):
         w = b["week"]
         big = max(abs(r["chg"]) for r in w["gainers"] + w["losers"])
-        for t, key, c, bg in (("Top 5 gainers this week", "gainers", grn, "#fff"), ("Top 5 losers this week", "losers", red, "#eef2ff")):
+        for t, key, c, bg in (("Top 5 gainers this week", "gainers", grn, "#ffffff"), ("Top 5 losers this week", "losers", red, "#eef2ff")):
             o.append(band(t, f"Average share {w['avg']:+.1%}", bg))
             for r in w[key]:
                 x = max(4, abs(r["chg"]) / big * 48)
                 o.append(f'{T} style="margin:7px 0"><tr><td width="36%" style="font-size:14px"><b>{e(r["sym"])}</b></td><td width="{x:.0f}%" bgcolor="{c}" height="20"></td>'
                          f'<td style="padding-left:6px;font-size:14px;color:{c}"><b>{r["chg"]:+.1%}</b></td></tr></table>')
-            o.append("</div>")
+            o.append("</td></tr></table>")
     picks = [p for g in b["groups"] for p in g["picks"]]
     down = max([1 - p["stop"] / p["buy"] for p in picks] + [0.1])
     up = max([p["sell"] / p["buy"] - 1 for p in picks] + [0.1])
     unit = 83 / (down + up)                                  # one % scale for every bar; the Buy cell takes the other 17%
     for i, g in enumerate(b["groups"]):
-        o.append(band(g["name"], g["hold"], "#eef2ff" if i % 2 else "#fff"))
+        o.append(band(g["name"], g["hold"], "#eef2ff" if i % 2 else "#ffffff"))
         for p in g["picks"]:
             d, u = (1 - p["stop"] / p["buy"]) * unit, (p["sell"] / p["buy"] - 1) * unit
             l, r = down * unit - d, up * unit - u
             pad = lambda w: f'<td width="{w:.0f}%"></td>' if w >= 0.5 else ""
             o.append(f'<div style="font-size:16px;margin:12px 0 4px"><b>{e(p["sym"])}</b> <span style="font-size:12px;color:#3c4668">{e(p["tag"])}</span></div>'
                      f'{T}><tr>{pad(l)}{cell(d, red, format(p["stop"], ".1f"))}{cell(17, ink, format(p["buy"], ".1f"))}{cell(u, grn, format(p["sell"], ".1f"))}{pad(r)}</tr></table>')
-        o.append('<div style="font-size:13px">None today</div></div>' if not g["picks"] else '<div style="height:8px"></div></div>')
-    o.append(f'<div style="background:{ink};color:#fff;padding:12px 16px;font-size:13px"><span style="color:{coral}">&#9632;</span> Stop loss &nbsp; &#9633; Buy &nbsp; <span style="color:#4fd39a">&#9632;</span> Sell'
-             '<br>Model odds, not guarantees.</div></div>')
+        o.append('<div style="font-size:13px">None today</div></td></tr></table>' if not g["picks"] else '<div style="height:8px"></div></td></tr></table>')
+    key = lambda c, x: f'<td bgcolor="{c}" align="center" style="color:#fff;font-size:13px;padding:5px 0"><b>{x}</b></td>'
+    o.append(f'{T}><tr>{key(red, "Stop loss")}{key(ink, "Buy")}{key(grn, "Sell")}</tr></table><div style="font-size:12px;color:#3c4668;padding:8px 16px">Model odds, not guarantees.</div></div>')
     return "".join(o)
 
 

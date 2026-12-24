@@ -4,6 +4,8 @@ Morning brief: 3 buys, 3 bottom picks and 3 aggressive picks with buy / sell / s
     python analyze.py && python brief.py [out_dir] [morning | evening | weekly]
                                        # writes brief.json, brief.md, brief.html, email.html (and brief.png, brief.pdf with Node + Playwright)
 
+    python brief.py same a.pdf b.pdf   # does a mailed copy still look like the original? (needs pymupdf, pypdfium2)
+
 weekly adds the week's 5 biggest gainers and losers (close vs last week's close, adjusted for bonus shares and dividends;
 company shares trading Tk 0.5 mn+ a day this week) and where the money went.
 
@@ -175,6 +177,21 @@ def shrink(path):
     open(path, "wb").write(data)
 
 
+def same(a, b):
+    """True if two PDFs are the same bytes, or look the same pixel for pixel in both MuPDF and PDFium (checks a mailed copy)."""
+    if open(a, "rb").read() == open(b, "rb").read():
+        return True
+    import pymupdf
+    import pypdfium2
+    try:
+        mu = [[p.get_pixmap(dpi=96).samples for p in pymupdf.open(f)] for f in (a, b)]
+        pf = [[p.render(scale=1.33).to_numpy().tobytes() for p in pypdfium2.PdfDocument(f)] for f in (a, b)]
+    except Exception as e:                               # a copy too damaged to open is simply not the same
+        print(f"Could not open: {e}")
+        return False
+    return mu[0] == mu[1] and pf[0] == pf[1]
+
+
 def main():
     out = os.path.abspath(sys.argv[1] if len(sys.argv) > 1 else "brief")
     os.makedirs(out, exist_ok=True)
@@ -199,4 +216,8 @@ def main():
 
 
 if __name__ == "__main__":
+    if sys.argv[1:2] == ["same"]:
+        ok = same(*sys.argv[2:4])
+        print("SAME" if ok else "DIFFERENT")
+        sys.exit(not ok)
     main()

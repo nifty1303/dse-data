@@ -1,7 +1,11 @@
 """
 Morning brief: 3 buys, 3 bottom picks and 3 aggressive picks with buy / sell / stop, as text and an infographic.
 
-    python analyze.py && python brief.py [out_dir]     # writes brief.json, brief.md, brief.html (and brief.png with Node + Playwright)
+    python analyze.py && python brief.py [out_dir] [morning | evening | weekly]
+                                       # writes brief.json, brief.md, brief.html, email.html (and brief.png with Node + Playwright)
+
+weekly adds the week's 5 biggest gainers and losers (close vs last week's close, adjusted for bonus shares and dividends;
+company shares trading Tk 0.5 mn+ a day this week) and where the money went.
 
 Fixed rules on the site's own data (site/data), so every morning is picked the same way. No sector-warned share
 (sectorflow.warnings) is ever listed, and a list stays short when too few shares pass.
@@ -98,8 +102,63 @@ def build(S, bottom, m):
             "checks": checks}
 
 
+def week(S, m):
+    """The week so far: gainers, losers, market and sector flows."""
+    w = S["flow"]["week"]
+    n = w["sessions"]
+    names = [s for s in m.info.index[m.info["is_equity"] & ~m.info["is_fund"]]
+             if m.value[s].iloc[-n:].mean() >= 0.5 and m.traded[s].iloc[-n:].any()]
+    chg = (m.close[names].iloc[-1] / m.close[names].iloc[-1 - n] - 1).dropna().sort_values()
+    px, before = m.raw_close.iloc[-1], m.close.iloc[-1 - n]
+    row = lambda s: {"sym": s, "sector": m.info.at[s, "sector"], "from": round(float(before[s]), 2), "to": round(float(px[s]), 2), "chg": round(float(chg[s]), 4)}
+    secs = sorted(((k, round(v["net"] / 10)) for k, v in w["sectors"].items()), key=lambda x: -x[1])
+    k = w["market"]
+    return {"start": w["start"], "end": w["end"], "sessions": n, "avg": round(float(chg.mean()), 4), "up": int((chg > 0).sum()), "down": int((chg < 0).sum()),
+            "turnover_cr": round(k["to"] / 10), "turnover_chg": k["to_chg"], "gainers": [row(s) for s in chg.index[::-1][:5]],
+            "losers": [row(s) for s in chg.index[:5]], "in": [x for x in secs if x[1] > 0][:3], "out": [x for x in secs[::-1] if x[1] < 0][:3]}
+
+
+def week_lines(w):
+    fl = lambda x: ", ".join(f"{k} {v:+d}" for k, v in x) or "none"
+    more = "" if w["turnover_chg"] is None else f" ({w['turnover_chg']:+.0%} vs last week)"
+    return [f"{w['start']} to {w['end']}, {w['sessions']} sessions. Average share {w['avg']:+.1%}: {w['up']} up, {w['down']} down. Turnover Tk {w['turnover_cr']:,} crore{more}.",
+            f"Money in (est., Tk crore): {fl(w['in'])}.", f"Money out (est., Tk crore): {fl(w['out'])}."]
+
+
+def email(b):
+    """The brief as a small, mail-safe HTML body (tables and inline styles only)."""
+    e = lambda x: str(x).replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+    td = lambda x, c="", w="": f'<td style="padding:8px 6px;border-top:1px solid #d5dcf5{";color:" + c if c else ""}{w}">{x}</td>'
+    head = lambda cols: '<tr style="text-align:left;color:#3c4668;font-size:13px">' + "".join(f'<th style="padding:4px 6px">{c}</th>' for c in cols) + "</tr>"
+    red, grn = "#b72d19", "#08683f"
+    h2 = lambda t, s="": f'<h2 style="font-size:20px;margin:24px 0 6px">{e(t)}' + (f' <span style="font-size:14px;font-weight:400;color:#3c4668">{e(s)}</span>' if s else "") + "</h2>"
+    tbl = '<table width="100%" cellspacing="0" style="border-collapse:collapse;font-size:15px">'
+    o = ['<div style="max-width:600px;margin:auto;font-family:Arial,sans-serif;color:#0b1020;line-height:1.4">',
+         f'<div style="background:#1240e0;color:#ffffff;padding:22px 20px"><h1 style="font-size:26px;line-height:1.15;margin:0 0 8px">{e(b["title"])}</h1>{"<br>".join(map(e, b["sub"]))}</div><div style="padding:0 12px">']
+    if b.get("week"):
+        o.append(h2("This week") + "".join(f'<p style="margin:4px 0">{e(x)}</p>' for x in week_lines(b["week"])))
+        for t, k, c in (("Top 5 gainers", "gainers", grn), ("Top 5 losers", "losers", red)):
+            o.append(h2(t) + tbl + head(["Share", "Last week", "Now", "Change"]) + "".join(
+                f'<tr>{td("<b>" + e(r["sym"]) + "</b><br><small>" + e(r["sector"]) + "</small>")}{td(format(r["from"], ".1f"))}{td(format(r["to"], ".1f"))}{td("<b>" + format(r["chg"], "+.1%") + "</b>", c)}</tr>' for r in b["week"][k]) + "</table>")
+    for g in b["groups"]:
+        o.append(h2(g["name"], g["hold"]))
+        o.append(tbl + head(["Share", "Buy", "Sell", "Stop loss"]) + "".join(
+            f'<tr>{td("<b>" + e(p["sym"]) + "</b><br><small>" + e(p["note"]) + "</small>", w=";width:46%")}{td("<b>" + format(p["buy"], ".1f") + "</b>")}'
+            f'{td("<b>" + format(p["sell"], ".1f") + "</b><br><small>" + format(p["sell"] / p["buy"] - 1, "+.0%") + "</small>", grn)}'
+            f'{td("<b>" + format(p["stop"], ".1f") + "</b><br><small>" + format(p["stop"] / p["buy"] - 1, "+.0%") + "</small>", red)}</tr>' for p in g["picks"]) + "</table>"
+            if g["picks"] else "<p>No share passed the rules.</p>")
+    o.append(h2("Before you buy") + "<ul>" + "".join(f"<li>{e(c)}</li>" for c in b["checks"]) + "</ul>")
+    o.append('<p style="font-size:13px;color:#3c4668">Model-based odds, not guarantees or financial advice. Commission not included.</p></div></div>')
+    return "".join(o)
+
+
 def text(b):
     out = [f"**{b['title']}**", " ".join(b["sub"])]
+    if b.get("week"):
+        out += ["", "**This week**"] + [f"- {x}" for x in week_lines(b["week"])]
+        for t, k in (("Top 5 gainers", "gainers"), ("Top 5 losers", "losers")):
+            out += ["", f"**{t}**", "", "| Share | Last week | Now | Change |", "|---|---|---|---|"]
+            out += [f"| {r['sym']} | {r['from']:.1f} | {r['to']:.1f} | {r['chg']:+.1%} |" for r in b["week"][k]]
     for g in b["groups"]:
         out += ["", f"**{g['name']}** ({g['hold'].lower()})", "", "| Share | Buy | Sell | Stop loss | Note |", "|---|---|---|---|---|"]
         out += [f"| {p['sym']} | {p['buy']:.1f} | {p['sell']:.1f} | {p['stop']:.1f} | {p['note']} |" for p in g["picks"]] or ["| none today | | | | |"]
@@ -116,9 +175,15 @@ def main():
     out = os.path.abspath(sys.argv[1] if len(sys.argv) > 1 else "brief")
     os.makedirs(out, exist_ok=True)
     load = lambda f: json.load(open(f"{DATA}/{f}.json"))
-    b = build(load("summary"), load("bottom"), prep.load())
+    kind = sys.argv[2] if len(sys.argv) > 2 else "morning"
+    S, m = load("summary"), prep.load()
+    b = build(S, load("bottom"), m)
+    b["kind"] = kind
+    if kind == "weekly":
+        b["week"] = week(S, m)
+        b["title"] = "DSE week in review, and " + b["title"].replace("DSE picks", "picks for next week")
     html = open("analysis/brief_template.html").read().replace("__DATA__", json.dumps(b).replace("<", "\\u003c"))
-    for name, body in (("brief.json", json.dumps(b, indent=1)), ("brief.md", text(b)), ("brief.html", html)):
+    for name, body in (("brief.json", json.dumps(b, indent=1)), ("brief.md", text(b)), ("brief.html", html), ("email.html", email(b))):
         open(f"{out}/{name}", "w").write(body)
     print(text(b))
     try:

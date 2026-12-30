@@ -22,7 +22,7 @@ import sys
 
 from analysis import prep
 from analysis.expected import SETTLE
-from brief import QUICK, SHOT, shrink
+from brief import QUICK, SHOT, one, shrink
 
 DAYS, BEFORE = 3, 10                        # days of picks; sessions drawn before each suggestion
 day = lambda d: f"{int(d[8:])} {'Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec'.split()[int(d[5:7]) - 1]}"
@@ -128,7 +128,7 @@ def today(m, past, out):
     td = lambda x, a="right", c="": f'<td align="{a}" style="padding:5px 14px 5px 0{c}">{x}</td>'
     h = ";padding-top:18px"
     body = "".join("<tr>" + td(f"<b>{g['name']}</b>", "left", h + ";font-size:18px") + "".join(td(x, c=h + ";color:#555555") for x in ("Buy", "Now", "Today")) + "</tr>"
-                   + ("".join("<tr>" + td(f"<b>{p['sym']}</b>", "left") + td(f"{p['buy']:.1f}") + td(f"{p['now']:.1f}") + td(f"{p['move']:+.1%}") + "</tr>" for p in g["picks"])
+                   + ("".join("<tr>" + td(f"<b>{p['sym']}</b>", "left") + td(one(p["buy"])) + td(one(p["now"])) + td(("-" if p["move"] < 0 else "+") + one(abs(p["move"]) * 100) + "%") + "</tr>" for p in g["picks"])
                       or "<tr>" + td("None suggested", "left") + "</tr>") for g in groups)
     for p in allp:
         print(p)

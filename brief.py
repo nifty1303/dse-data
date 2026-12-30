@@ -21,6 +21,7 @@ import json
 import os
 import subprocess
 import sys
+from decimal import ROUND_HALF_UP, Decimal
 
 from analysis import prep
 
@@ -28,6 +29,12 @@ DATA = "site/data"
 CHECKS = ["Check live prices. Skip a share already 2% above its buy price, or below its stop.",
           "You can’t sell for the first two sessions after buying."]
 QUICK = 0.05                                # sell target of the aggressive picks
+
+
+
+def one(v):
+    """One decimal, rounded as the pages do it (JavaScript toFixed), so the mail and the PDF never differ."""
+    return str(Decimal(float(v)).quantize(Decimal("0.1"), ROUND_HALF_UP))
 
 
 def pick(r, sell, note):
@@ -137,9 +144,9 @@ def email(b):
     T = '<table cellspacing="0" cellpadding="0" style="font-size:16px">'
     o = [f'<div style="font-family:Arial,sans-serif;font-size:16px;color:#111111"><div>DSE, {e(b["asof"])} close (Tk)</div>']
     if b.get("week"):
-        o.append(T + "".join(head(t, "Now", "Week") + "".join(row(r["sym"], f"{r['to']:.1f}", f"{r['chg']:+.1%}") for r in b["week"][k])
+        o.append(T + "".join(head(t, "Now", "Week") + "".join(row(r["sym"], one(r["to"]), ("-" if r["chg"] < 0 else "+") + one(abs(r["chg"]) * 100) + "%") for r in b["week"][k])
                              for t, k in (("Top 5 gainers", "gainers"), ("Top 5 losers", "losers"))) + "</table>")
-    o.append(T + "".join(head(g["name"], "Buy", "Sell", "Stop") + ("".join(row(p["sym"], *(f"{p[k]:.1f}" for k in ("buy", "sell", "stop"))) for p in g["picks"])
+    o.append(T + "".join(head(g["name"], "Buy", "Sell", "Stop") + ("".join(row(p["sym"], *(one(p[k]) for k in ("buy", "sell", "stop"))) for p in g["picks"])
                                                                   or row("None today")) for g in b["groups"]) + "</table>")
     o.append('<div style="margin-top:16px;color:#555555;font-size:14px">Infographic attached. Model odds, not guarantees.</div></div>')
     return "".join(o)

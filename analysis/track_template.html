@@ -1,0 +1,33 @@
+<!DOCTYPE html><html><head><meta charset="utf-8"><title>DSE aggressive picks tracker</title>
+<style>
+@font-face{font-family:Inter;font-weight:400 500;src:url(__FONTS__/Inter-500.ttf)}@font-face{font-family:Inter;font-weight:600 700;src:url(__FONTS__/Inter-600.ttf)}
+@font-face{font-family:"Space Grotesk";font-weight:700;src:url(__FONTS__/SpaceGrotesk-700.ttf)}
+html{background:#0b1020}*{box-sizing:border-box;margin:0}body{width:1080px;background:#fff;color:#0b1020;font:500 22px/1.35 Inter,"DejaVu Sans",sans-serif}
+h1,h2,.n{font-family:"Space Grotesk",Inter,"DejaVu Sans",sans-serif;font-weight:700}
+header{background:#1240e0;color:#fff;padding:44px 56px 40px}h1{font-size:62px;line-height:1.05;letter-spacing:-.02em}header p{margin-top:14px;font-size:26px}
+.k{display:flex;gap:34px;padding:16px 56px;background:#0b1020;color:#fff;font-size:21px;align-items:center}.k svg{vertical-align:middle;margin-right:10px}
+section{padding:30px 56px 30px}section:nth-of-type(even){background:#eef2ff}
+.h{display:flex;justify-content:space-between;align-items:baseline;border-bottom:2px solid #cdd6f5;padding-bottom:10px;margin-bottom:18px}h2{font-size:36px}.h span{color:#3c4668}
+.g{display:grid;grid-template-columns:repeat(3,1fr);gap:32px}
+.s{display:flex;justify-content:space-between;align-items:baseline;font-size:27px}.t{font-size:20px;color:#3c4668}
+svg.c{display:block;margin:8px 0 6px}svg text{font:600 18px Inter,"DejaVu Sans",sans-serif}
+table{width:100%;border-collapse:collapse;font-size:20px;margin-top:4px;font-variant-numeric:tabular-nums}td{padding:3px 0;color:#3c4668}td+td{text-align:right;font-weight:600}
+.st{font-size:20px;font-weight:600;margin-top:8px;line-height:1.25}.red{color:#b72d19!important}.grn{color:#08683f!important}
+footer{background:#0b1020;color:#fff;padding:28px 56px 32px;font-size:20px}footer p+p{margin-top:8px}
+</style></head><body>
+<header><h1 id="t"></h1><p id="sub"></p></header>
+<div class="k"><span><svg width="34" height="12"><path d="M0 6H34" stroke="#98a3cc" stroke-width="3"/></svg>Before</span><span><svg width="34" height="16"><path d="M8 8H34" stroke="#6f8dff" stroke-width="5"/><circle cx="8" cy="8" r="7" fill="#fff"/></svg>Since suggested</span><span><svg width="34" height="12"><path d="M0 6H34" stroke="#fff" stroke-width="2" stroke-dasharray="6 4"/></svg>Sell and stop</span><span>All charts share one % scale</span></div>
+<main id="m"></main>
+<footer id="f"></footer>
+<script>
+const T=__DATA__,$=i=>document.getElementById(i),e=s=>String(s).replace(/[&<>"]/g,c=>"&#"+c.charCodeAt(0)+";"),n=v=>v.toFixed(1);
+const pc=v=>{const r=(Math.abs(v)*100).toFixed(1);return (r==="0.0"?"":v<0?"−":"+")+r+"%"},cl=v=>Math.abs(v)<.0005?"":v<0?"red":"grn";
+$("t").textContent=T.title;$("sub").textContent=T.sub;
+const all=T.days.flatMap(g=>g.picks),rel=(p,v)=>v/p.buy-1,vals=all.flatMap(p=>[...p.px,p.sell,p.stop].map(v=>rel(p,v))),lo=Math.min(...vals),hi=Math.max(...vals);
+const W=301,H=210,P=14,R=64,Y=v=>P+(hi-v)/(hi-lo)*(H-2*P),bg=["#fff","#eef2ff"];
+const chart=(p,s)=>{const N=p.px.length-1,x=i=>5+i/N*(W-R-13),y=i=>Y(rel(p,p.px[i])),path=(a,b)=>"M"+p.px.slice(a,b+1).map((_,i)=>x(a+i).toFixed(1)+" "+y(a+i).toFixed(1)).join("L");
+const ref=(v,c)=>`<path d="M0 ${Y(rel(p,v))}H${W-R}" stroke="#3c4668" stroke-width="1.5" stroke-dasharray="6 4"/><text x="${W-R+6}" y="${Y(rel(p,v))+6}" fill="${c}">${n(v)}</text>`;
+return `<svg class="c" width="${W}" height="${H}">${ref(p.sell,"#08683f")}${ref(p.stop,"#b72d19")}<path d="${path(0,p.at)}" fill="none" stroke="#8f9ac2" stroke-width="2.5" stroke-linejoin="round"/><path d="${path(p.at,N)}" fill="none" stroke="#1240e0" stroke-width="4" stroke-linejoin="round" stroke-linecap="round"/><circle cx="${x(p.at)}" cy="${y(p.at)}" r="7" fill="#0b1020" stroke="${bg[s]}" stroke-width="2"/><circle cx="${x(N)}" cy="${y(N)}" r="6" fill="#1240e0" stroke="${bg[s]}" stroke-width="2"/></svg>`};
+$("m").innerHTML=T.days.map((g,s)=>`<section><div class="h"><h2>Suggested at the ${e(g.day)} close</h2><span>${g.picks[0]?g.picks[0].steps.length+(g.picks[0].steps.length>1?" sessions":" session")+" since":""}</span></div>${g.picks.length?`<div class="g">${g.picks.map(p=>`<div><div class="s n"><span>${e(p.sym)}</span><span class="${cl(p.move)}">${pc(p.move)}</span></div><div class="t">${n(p.buy)} to ${n(p.now)}</div>${chart(p,s%2)}<table>${p.steps.map(([d,v])=>`<tr><td>${e(d)}</td><td class="${cl(v)}">${pc(v)}</td></tr>`).join("")}</table><div class="st ${p.kind==="up"?"grn":p.kind==="down"?"red":""}">${e(p.status)}</div></div>`).join("")}</div>`:'<div class="t">No aggressive pick that day.</div>'}</section>`).join("");
+$("f").innerHTML=(T.missing.length?`<p>Not shown, picks not on file: ${T.missing.map(e).join(", ")}.</p>`:"")+"<p>Measured from the suggested buy price. Your own buy price may differ. A share can be sold from the third session.</p><p>Closing prices, commission not included. Not financial advice.</p>";
+</script></body></html>

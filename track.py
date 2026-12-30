@@ -1,0 +1,85 @@
+"""
+Tracker: how each aggressive pick of the last 3 trading days' briefs has moved since it was suggested.
+
+    python track.py <brief dir> <past picks .json> ...    # run after analyze.py and brief.py
+        # writes track.json, track.html (and track.png, track.pdf) to the brief dir, and names the tracker in its email.html
+
+Past picks are the brief.json files of the earlier briefs, as sent, never picked again with hindsight. Files for other days are ignored,
+and a day with no file is named on the page as missing. Exits with an error, leaving email.html alone, if there is nothing to show.
+
+Same rules as the site: bought at the suggested price (that day's close); sessions 1 and 2 can't be sold (DSE settlement), so the sell
+price counts from session 3, when the day's high reaches it; the stop counts on a close at or below it.
+"""
+import json
+import os
+import subprocess
+import sys
+
+from analysis import prep
+from analysis.expected import SETTLE
+from brief import SHOT, shrink
+
+DAYS, BEFORE = 3, 10                        # days of picks; sessions drawn before each suggestion
+day = lambda d: f"{int(d[8:])} {'Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec'.split()[int(d[5:7]) - 1]}"
+
+
+def status(px, high, dates, sell, stop):
+    """px, high: sessions after the suggestion. Returns (kind, words)."""
+    for i, d in enumerate(dates):
+        if i >= SETTLE and high[i] >= sell:
+            return "up", f"Sell price reached, {day(d)}"
+        if i >= SETTLE and px[i] <= stop:
+            return "down", f"Closed below stop, {day(d)}"
+    if px[-1] <= stop:
+        return "down", "Below stop, can’t be sold yet"
+    hit = [d for d, h in zip(dates, high) if h >= sell]
+    if hit:
+        return "up", f"Touched sell price {day(hit[-1])}, before it could be sold"
+    return "open", "Open"
+
+
+def track(p, d, m):
+    s, dates = p["sym"], list(m.dates)
+    i = dates.index(d)
+    k = p["buy"] / m.close[s].iloc[i]       # keeps the suggested price as the base if a bonus or dividend came later
+    lo = max(0, i - BEFORE)
+    px, high = [[round(float(v * k), 2) for v in x[s].iloc[lo:]] for x in (m.close, m.high)]
+    a = i - lo                              # where the suggestion sits on the line
+    kind, words = status(px[a + 1:], high[a + 1:], dates[i + 1:], p["sell"], p["stop"])
+    return {**p, "px": px, "at": a, "now": round(float(m.raw_close[s].iloc[-1]), 2), "move": round(px[-1] / p["buy"] - 1, 4),
+            "steps": [[day(x), round(px[a + j + 1] / px[a + j] - 1, 4)] for j, x in enumerate(dates[i + 1:])], "kind": kind, "status": words}
+
+
+def main():
+    out, files = os.path.abspath(sys.argv[1]), sys.argv[2:]
+    asof = json.load(open(f"{out}/brief.json"))["asof"]
+    m = prep.load()
+    dates = list(m.dates)
+    assert str(dates[-1]) == asof, f"prices end {dates[-1]}, brief is {asof}"
+    past = {}
+    for f in files:
+        b = json.load(open(f))
+        past[b["asof"]] = [p for g in b["groups"] if g["name"] == "Aggressive" for p in g["picks"]]
+    want = dates[-1 - DAYS:-1][::-1]
+    days = [{"day": day(d), "picks": [track(p, d, m) for p in past[d]]} for d in want if d in past]
+    allp = [p for g in days for p in g["picks"]]
+    if not allp:
+        sys.exit("No earlier aggressive picks to track")
+    up, avg = sum(p["move"] > 0 for p in allp), sum(p["move"] for p in allp) / len(allp)
+    T = {"asof": asof, "title": f"{up} of {len(allp)} aggressive picks are up", "days": days, "missing": [day(d) for d in want if d not in past],
+         "sub": f"Average {avg:+.1%} since suggested, to the {day(asof)} close.".replace("-", "−")}
+    html = open("analysis/track_template.html").read().replace("__FONTS__", "file://" + os.path.abspath("analysis/fonts"))
+    open(f"{out}/track.html", "w").write(html.replace("__DATA__", json.dumps(T).replace("<", "\\u003c")))
+    json.dump(T, open(f"{out}/track.json", "w"), indent=1)
+    subprocess.run(["node", "-e", SHOT, *(f"{out}/track.{x}" for x in ("html", "png", "pdf"))], check=True, timeout=90)
+    shrink(f"{out}/track.pdf")
+    mail = open(f"{out}/email.html").read()
+    open(f"{out}/email.html", "w").write(mail.replace("Infographic attached.", "Infographic and 3-day aggressive tracker attached."))
+    print(T["title"], "|", T["sub"], "| missing:", T["missing"] or "none")
+    for g in days:
+        for p in g["picks"]:
+            print(g["day"], p["sym"], p["buy"], "->", p["now"], f"{p['move']:+.1%}", p["steps"], p["status"])
+
+
+if __name__ == "__main__":
+    main()

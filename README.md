@@ -37,6 +37,7 @@ Dhaka Stock Exchange data, plus a daily scoring site built from it.
   - `seasonal.py`: seasonal habits
   - `patterns.py`: chart patterns and market structure (display only)
 - `brief.py` (+ `analysis/brief_template.html`): the morning / evening brief and the weekly summary (top 5 gainers and losers added), 3 buys / 3 bottom picks / 3 aggressive picks with buy, sell and stop, as text, an email body and an infographic. Fixed rules, listed at the top of the file; not backtested as a set. Run after `analyze.py`.
+- `track.py` (+ `analysis/track_template.html`): how each aggressive pick of the last 3 trading days' briefs has moved since it was suggested, as a one-page infographic. Reads the earlier `brief.json` files, so it shows the picks as sent. Run after `brief.py`.
 - `site/`: the website (plain HTML/JS). `analyze.py` writes its data into `site/data/`.
 
 ## Market mood

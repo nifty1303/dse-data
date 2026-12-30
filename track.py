@@ -5,7 +5,7 @@ Tracker: how each aggressive pick of the last 3 trading days' briefs has moved s
         # writes track.json, track.html (and track.png, track.pdf) to the brief dir, puts it behind the infographic as
         # page 2 of report.pdf (needs pymupdf), and adds one line with the result to email.html
 
-Past picks are the brief.json files of the earlier briefs, as sent, never picked again with hindsight. Files for other days are ignored,
+Past picks are the brief.json files of the earlier briefs, as sent, never picked again with hindsight. Give them oldest first: a day's first brief counts. Files for other days are ignored,
 and a day with no file is named on the page as missing. Exits with an error, leaving email.html alone, if there is nothing to show.
 Every pick is measured against today's sell target (brief.QUICK), also those mailed before 30 Dec 2026 with +10%.
 
@@ -65,7 +65,7 @@ def main():
     past = {}
     for f in files:
         b = json.load(open(f))
-        past[b["asof"]] = [p for g in b["groups"] if g["name"] == "Aggressive" for p in g["picks"]]
+        past.setdefault(b["asof"], [p for g in b["groups"] if g["name"] == "Aggressive" for p in g["picks"]])
     want = dates[-1 - DAYS:-1][::-1]
     days = [{"day": day(d), "picks": [track(p, d, m) for p in past[d]]} for d in want if d in past]
     allp = [p for g in days for p in g["picks"]]

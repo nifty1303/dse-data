@@ -15,7 +15,7 @@ Fixed rules on the site's own data (site/data), so every morning is picked the s
 - Bottom: Buys of the Quality bottom list, then the strict Bottom list (Buys first), then the rest of the quality list.
   Sell +15%; the stop is the 1-month plan's.
 - Aggressive: Buys up 10%+ over 20 sessions, within 4% of the 20-day high, no limit-up day in 10 sessions, Tk 10 mn+ a day,
-  biggest turnover first. Sell +10% within 10 sessions; the stop is the 1-month plan's.
+  biggest turnover first. Sell +5% (QUICK) within 10 sessions; the stop is the 1-month plan's.
 """
 import json
 import os
@@ -25,8 +25,9 @@ import sys
 from analysis import prep
 
 DATA = "site/data"
-CHECKS = ["Check live prices. Skip a share 4–5% above its buy price, or already below its stop.",
+CHECKS = ["Check live prices. Skip a share already 2% above its buy price, or below its stop.",
           "You can’t sell for the first two sessions after buying."]
+QUICK = 0.05                                # sell target of the aggressive picks
 
 
 def pick(r, sell, note):
@@ -76,7 +77,7 @@ def build(S, bottom, m):
     hot = [r for r in buys if r["sym"] not in used and r20[r["sym"]] >= 0.10 and off_high[r["sym"]] >= -0.04
            and not limit_up[r["sym"]] and turnover[r["sym"]] >= 10]
     hot = sorted(hot, key=lambda r: -turnover[r["sym"]])[:3]
-    fast = [pick(r, 0.10, f"Up {r20[r['sym']]:.0%} in a month" + (", high in its 2-year range" if r["s"]["high"] else "")) for r in hot]
+    fast = [pick(r, QUICK, f"Up {r20[r['sym']]:.0%} in a month" + (", high in its 2-year range" if r["s"]["high"] else "")) for r in hot]
 
     w3, week = S["flow"]["w3"], S["flow"]["week"]["sectors"]
     warned = {r["sector"]: r["s"]["sector_warn"] for r in st.values() if r["s"]["sector_warn"]}

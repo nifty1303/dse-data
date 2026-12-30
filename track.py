@@ -2,10 +2,12 @@
 Tracker: how each aggressive pick of the last 3 trading days' briefs has moved since it was suggested.
 
     python track.py <brief dir> <past picks .json> ...    # run after analyze.py and brief.py
-        # writes track.json, track.html (and track.png, track.pdf) to the brief dir, and names the tracker in its email.html
+        # writes track.json, track.html (and track.png, track.pdf) to the brief dir, puts it behind the infographic as
+        # page 2 of report.pdf (needs pymupdf), and adds one line with the result to email.html
 
 Past picks are the brief.json files of the earlier briefs, as sent, never picked again with hindsight. Files for other days are ignored,
 and a day with no file is named on the page as missing. Exits with an error, leaving email.html alone, if there is nothing to show.
+Every pick is measured against today's sell target (brief.QUICK), also those mailed before 30 Dec 2026 with +10%.
 
 Same rules as the site: bought at the suggested price (that day's close); sessions 1 and 2 can't be sold (DSE settlement), so the sell
 price counts from session 3, when the day's high reaches it; the stop counts on a close at or below it.
@@ -17,7 +19,7 @@ import sys
 
 from analysis import prep
 from analysis.expected import SETTLE
-from brief import SHOT, shrink
+from brief import QUICK, SHOT, shrink
 
 DAYS, BEFORE = 3, 10                        # days of picks; sessions drawn before each suggestion
 day = lambda d: f"{int(d[8:])} {'Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec'.split()[int(d[5:7]) - 1]}"
@@ -32,6 +34,9 @@ def status(px, high, dates, sell, stop):
             return "down", f"Closed below stop, {day(d)}"
     if px[-1] <= stop:
         return "down", "Below stop, can’t be sold yet"
+    if px[-1] >= sell and len(px) < SETTLE + 1:
+        left = SETTLE + 1 - len(px)
+        return "up", "Above sell price. Can be sold " + ("next session" if left == 1 else f"in {left} sessions")
     hit = [d for d, h in zip(dates, high) if h >= sell]
     if hit:
         return "up", f"Touched sell price {day(hit[-1])}, before it could be sold"
@@ -40,6 +45,7 @@ def status(px, high, dates, sell, stop):
 
 def track(p, d, m):
     s, dates = p["sym"], list(m.dates)
+    p = {**p, "sell": round(p["buy"] * (1 + QUICK), 2)}
     i = dates.index(d)
     k = p["buy"] / m.close[s].iloc[i]       # keeps the suggested price as the base if a bonus or dividend came later
     lo = max(0, i - BEFORE)
@@ -67,14 +73,20 @@ def main():
         sys.exit("No earlier aggressive picks to track")
     up, avg = sum(p["move"] > 0 for p in allp), sum(p["move"] for p in allp) / len(allp)
     T = {"asof": asof, "title": f"{up} of {len(allp)} aggressive picks are up", "days": days, "missing": [day(d) for d in want if d not in past],
-         "sub": f"Average {avg:+.1%} since suggested, to the {day(asof)} close.".replace("-", "−")}
+         "sell": f"+{QUICK:.0%}", "sub": f"Average {avg:+.1%} since suggested, to the {day(asof)} close.".replace("-", "−")}
     html = open("analysis/track_template.html").read().replace("__FONTS__", "file://" + os.path.abspath("analysis/fonts"))
     open(f"{out}/track.html", "w").write(html.replace("__DATA__", json.dumps(T).replace("<", "\\u003c")))
     json.dump(T, open(f"{out}/track.json", "w"), indent=1)
     subprocess.run(["node", "-e", SHOT, *(f"{out}/track.{x}" for x in ("html", "png", "pdf"))], check=True, timeout=90)
     shrink(f"{out}/track.pdf")
-    mail = open(f"{out}/email.html").read()
-    open(f"{out}/email.html", "w").write(mail.replace("Infographic attached.", "Infographic and 3-day aggressive tracker attached."))
+    import pymupdf
+    both = pymupdf.open(f"{out}/brief.pdf")
+    both.insert_pdf(pymupdf.open(f"{out}/track.pdf"))
+    both.save(f"{out}/report.pdf", garbage=4, deflate=True, use_objstms=1)
+    line = f'<div style="margin-top:18px"><b>Last {DAYS} days’ aggressive picks:</b> {up} of {len(allp)} up, average {avg:+.1%}</div>'
+    mail, end = open(f"{out}/email.html").read(), '<div style="margin-top:16px;color:#555555;font-size:14px">'
+    assert mail.count(end) == 1
+    open(f"{out}/email.html", "w").write(mail.replace(end, line + end).replace("Infographic attached.", "2-page report attached: picks, then performance."))
     print(T["title"], "|", T["sub"], "| missing:", T["missing"] or "none")
     for g in days:
         for p in g["picks"]:

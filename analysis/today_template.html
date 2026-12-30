@@ -1,0 +1,32 @@
+<!DOCTYPE html><html><head><meta charset="utf-8"><title>DSE picks today</title>
+<style>
+@font-face{font-family:Inter;font-weight:400 500;src:url(__FONTS__/Inter-500.ttf)}@font-face{font-family:Inter;font-weight:600 700;src:url(__FONTS__/Inter-600.ttf)}
+@font-face{font-family:"Space Grotesk";font-weight:700;src:url(__FONTS__/SpaceGrotesk-700.ttf)}
+html{background:#0b1020}*{box-sizing:border-box;margin:0}body{width:1080px;background:#fff;color:#0b1020;font:500 22px/1.35 Inter,"DejaVu Sans",sans-serif}
+h1,h2,.n{font-family:"Space Grotesk",Inter,"DejaVu Sans",sans-serif;font-weight:700}
+header{background:#1240e0;color:#fff;padding:44px 56px 40px}h1{font-size:62px;line-height:1.05;letter-spacing:-.02em}header p{margin-top:14px;font-size:26px}
+.k{display:flex;gap:34px;padding:16px 56px;background:#0b1020;color:#fff;font-size:21px;align-items:center}.k svg{vertical-align:middle;margin-right:10px}
+section{padding:30px 56px 30px}section:nth-of-type(even){background:#eef2ff}
+.h{display:flex;justify-content:space-between;align-items:baseline;border-bottom:2px solid #cdd6f5;padding-bottom:10px;margin-bottom:18px}h2{font-size:36px}.h span{color:#3c4668}
+.r{display:grid;grid-template-columns:250px 1fr 120px;gap:26px;align-items:center;padding:13px 0;border-top:2px solid #cdd6f5}.h+.r{border-top:0}
+.h{margin-bottom:0}.s{font-size:29px;line-height:1.15}.t{font-size:20px;color:#3c4668;margin-top:3px}.p{font-size:31px;text-align:right}
+.red{color:#b72d19!important}.grn{color:#08683f!important}svg.c{display:block}svg text{font:600 18px Inter,"DejaVu Sans",sans-serif}
+footer{background:#0b1020;color:#fff;padding:28px 56px 32px;font-size:20px}footer p+p{margin-top:8px}
+</style></head><body>
+<header><h1 id="t"></h1><p id="sub"></p></header>
+<div class="k"><span><svg width="34" height="14"><rect y="2" width="34" height="10" rx="4" fill="#98a9ea"/></svg>Day’s low to high</span><span><svg width="16" height="16"><circle cx="8" cy="8" r="7" fill="#6f8dff" stroke="#fff" stroke-width="2"/></svg>Close</span><span><svg width="8" height="24"><path d="M4 0V24" stroke="#fff" stroke-width="4"/></svg>Buy price</span><span><svg width="8" height="24"><path d="M4 0V24" stroke="#fff" stroke-width="2" stroke-dasharray="6 4"/></svg>Stop and sell</span></div>
+<main id="m"></main>
+<footer><p>Moves are measured from the suggested buy price, the previous close. Shares bought today can’t be sold yet.</p><p>Commission not included. Not financial advice.</p></footer>
+<script>
+const T=__DATA__,$=i=>document.getElementById(i),e=s=>String(s).replace(/[&<>"]/g,c=>"&#"+c.charCodeAt(0)+";"),n=v=>v.toFixed(1);
+const pc=v=>{const r=(Math.abs(v)*100).toFixed(1);return (r==="0.0"?"":v<0?"−":"+")+r+"%"},cl=v=>Math.abs(v)<.0005?"":v<0?"red":"grn";
+$("t").textContent=T.title;$("sub").textContent=T.sub;
+const all=T.groups.flatMap(g=>g.picks),lo=Math.min(...all.map(p=>Math.min(p.lo,p.stop/p.buy-1))),hi=Math.max(...all.map(p=>Math.max(p.hi,p.sell/p.buy-1)));
+const W=546,H=72,X=v=>52+(v-lo)/(hi-lo)*(W-104),bg=["#fff","#eef2ff"];
+const row=(p,s)=>{const st=X(p.stop/p.buy-1),se=X(p.sell/p.buy-1),z=X(0),a=X(p.lo),b=X(p.hi),c=X(p.move);
+return `<div class="r"><div><div class="s n">${e(p.sym)}</div><div class="t">${n(p.buy)} to ${n(p.now)}</div>${p.note?`<div class="t ${/stop/.test(p.note)?"red":/sell/.test(p.note)?"grn":""}">${e(p.note)}</div>`:""}</div>
+<svg class="c" width="${W}" height="${H}"><path d="M${st} 14V58M${se} 14V58" stroke="#3c4668" stroke-width="1.5" stroke-dasharray="6 4"/>${a<st+4?`<text x="${st}" y="11" fill="#b72d19" text-anchor="middle">`:`<text x="${st-7}" y="42" fill="#b72d19" text-anchor="end">`}${n(p.stop)}</text>${b>se-4?`<text x="${se}" y="11" fill="#08683f" text-anchor="middle">`:`<text x="${se+7}" y="42" fill="#08683f">`}${n(p.sell)}</text>
+<rect x="${a}" y="30" width="${Math.max(b-a,3)}" height="12" rx="4" fill="#98a9ea"/><path d="M${z} 14V58" stroke="#0b1020" stroke-width="4"/><circle cx="${c}" cy="36" r="9" fill="#1240e0" stroke="${bg[s]}" stroke-width="2"/></svg>
+<div class="p n ${cl(p.move)}">${pc(p.move)}</div></div>`};
+$("m").innerHTML=T.groups.map((g,s)=>`<section><div class="h"><h2>${e(g.name)}</h2></div>${g.picks.map(p=>row(p,s%2)).join("")||'<div class="t">None suggested.</div>'}</section>`).join("");
+</script></body></html>
